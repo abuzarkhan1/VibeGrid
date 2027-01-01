@@ -208,15 +208,6 @@ html[data-design="signature"] {
     border-radius: 14px;
     box-shadow: inset 0 0 0 1px var(--vg-hairline);
   }
-  & [data-step-state="running"] {
-    box-shadow: inset 2px 0 var(--color-state-working);
-  }
-  & [data-step-state="waiting"] {
-    box-shadow: inset 2px 0 var(--color-warn-fg);
-  }
-  & [data-step-state="failed"] {
-    box-shadow: inset 2px 0 var(--color-danger-fg);
-  }
   & .vg-signal[data-orb="listening"] {
     color: var(--color-warn-fg);
   }

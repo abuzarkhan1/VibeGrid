@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { emptyTotals } from "../model/usageAnalytics";
+import { emptyTotals, modelShortName } from "../model/usageAnalytics";
 import { UsageModelShare } from "./UsageModelShare";
 
 it("uses all reported tokens as the denominator, even when only six models are shown", async () => {
@@ -28,4 +28,12 @@ it("uses all reported tokens as the denominator, even when only six models are s
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
+});
+
+it("shows the model's own name without routing prefixes", () => {
+  expect(modelShortName("opencode:opencode/deepseek-v4.1-flash-free", "opencode")).toBe("deepseek-v4.1-flash-free");
+  expect(modelShortName("codex:gpt-6-luna", "codex")).toBe("gpt-6-luna");
+  expect(modelShortName("openrouter/meta/llama-4:free", "pi")).toBe("llama-4:free");
+  expect(modelShortName("claude-sonnet-4-5", "claude")).toBe("claude-sonnet-4-5");
+  expect(modelShortName("llama:8b", "pi")).toBe("llama:8b");
 });

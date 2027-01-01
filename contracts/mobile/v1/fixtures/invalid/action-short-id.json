@@ -1,0 +1,13 @@
+{
+  "schema": "action",
+  "value": {
+    "id": "1",
+    "epoch": "e1",
+    "expectedRevision": "r1",
+    "op": {
+      "kind": "compact",
+      "projectId": "p1",
+      "sessionId": "s1"
+    }
+  }
+}

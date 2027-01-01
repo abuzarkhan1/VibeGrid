@@ -103,8 +103,8 @@ describe("pane split controls", () => {
     act(() => toolbarButton(SPLIT_RIGHT)!.click());
     expect(onSplit).toHaveBeenLastCalledWith("right");
 
-    act(() => toolbarButton(SPLIT_DOWN)!.click());
-    expect(onSplit).toHaveBeenLastCalledWith("down");
+    expect(container.querySelectorAll("[data-titlebar-pane-actions] button")).toHaveLength(1);
+    expect(toolbarButton(SPLIT_DOWN)).toBeNull();
   });
 
   it("hides the split controls when the surface cannot split", () => {
@@ -119,13 +119,11 @@ describe("pane split controls", () => {
     const explanation =
       "Remote chats can’t be split yet. Open a local project to split panes.";
 
-    for (const label of [SPLIT_RIGHT, SPLIT_DOWN]) {
-      const button = toolbarButton(label)!;
-      expect(button).not.toBeNull();
-      expect(button.getAttribute("aria-disabled")).toBe("true");
-      expect(button.title).toBe(explanation);
-      act(() => button.click());
-    }
+    const button = toolbarButton(SPLIT_RIGHT)!;
+    expect(button).not.toBeNull();
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.title).toBe(explanation);
+    act(() => button.click());
     expect(onSplit).not.toHaveBeenCalled();
 
     const menu = openMenu("active");
@@ -155,27 +153,28 @@ describe("pane split controls", () => {
       ),
     );
 
-    for (const label of [SPLIT_RIGHT, SPLIT_DOWN]) {
-      const button = toolbarButton(label)!;
-      expect(button.getAttribute("aria-disabled")).toBe("true");
-      act(() => button.click());
-    }
+    const button = toolbarButton(SPLIT_RIGHT)!;
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    act(() => button.click());
     expect(onSplit).not.toHaveBeenCalled();
   });
 
-  it("offers the same actions on the active tab's context menu", () => {
-    const onSplit = vi.fn();
-    render(onSplit);
+  it.each(["right", "down"] as const)(
+    "keeps split %s in the active tab's context menu",
+    (direction) => {
+      const onSplit = vi.fn();
+      render(onSplit);
 
-    const menu = openMenu("active");
-    const right = Array.from(menu.querySelectorAll("button")).find((button) =>
-      button.textContent?.startsWith("Split Pane Right"),
-    );
-    expect(right).toBeDefined();
-
-    act(() => right!.click());
-    expect(onSplit).toHaveBeenCalledWith("right");
-  });
+      const label = direction === "right" ? "Split Pane Right" : "Split Pane Down";
+      const menu = openMenu("active");
+      const action = Array.from(menu.querySelectorAll("button")).find((button) =>
+        button.textContent?.startsWith(label),
+      );
+      expect(action).toBeDefined();
+      act(() => action!.click());
+      expect(onSplit).toHaveBeenCalledWith(direction);
+    },
+  );
 
   it("keeps split actions off other tabs' menus", () => {
     render(vi.fn());

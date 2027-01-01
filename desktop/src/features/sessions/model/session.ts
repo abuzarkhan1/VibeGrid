@@ -32,7 +32,8 @@ export type HarnessId =
   | "commandcode"
   | "minimax"
   | "alysis"
-  | "stepcode";
+  | "stepcode"
+  | "codebuddy";
 
 export const HARNESSES: HarnessId[] = [
   "claude",
@@ -51,6 +52,7 @@ export const HARNESSES: HarnessId[] = [
   "minimax",
   "alysis",
   "stepcode",
+  "codebuddy",
 ];
 
 export type BlockRole =
@@ -261,6 +263,7 @@ export type MessageQueueStatus = "active" | "paused" | "resuming";
 
 export type UsageLimit = {
   resetsAt?: number;
+  outOfCredits?: boolean;
   resumeAtReset?: boolean;
 };
 
@@ -282,6 +285,7 @@ export type TurnMetrics = {
   cacheWriteTokens?: number;
   cacheHitPercent?: number;
   reportedCostUsd?: number;
+  credits?: number;
 };
 
 export type Block = {
@@ -413,6 +417,7 @@ const NO_AI_REVIEWER: ReadonlySet<HarnessId> = new Set<HarnessId>([
   "commandcode",
   "minimax",
   "alysis",
+  "codebuddy",
 ]);
 
 export function runtimeModeHint(mode: RuntimeMode, harness?: HarnessId): string {
@@ -545,6 +550,7 @@ export const HARNESS_LABEL: Record<HarnessId, string> = {
   minimax: "minimax",
   alysis: "alysis",
   stepcode: "stepcode",
+  codebuddy: "workbuddy",
 };
 
 export const HARNESS_TITLE: Record<HarnessId, string> = {
@@ -564,6 +570,7 @@ export const HARNESS_TITLE: Record<HarnessId, string> = {
   minimax: "MiniMax Code",
   alysis: "Alysis Code",
   stepcode: "Step Code",
+  codebuddy: "WorkBuddy Code",
 };
 
 // EXTERNAL(fx ACP): The fx ACP provider rejects attachment prompt blocks, so attachment support

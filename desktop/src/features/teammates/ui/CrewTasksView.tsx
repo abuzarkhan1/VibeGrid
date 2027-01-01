@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "../../../shared/ui/Modal";
 import type { Session } from "../../sessions/model/session";
 import { loadRecents } from "../../projects/model/recents";
@@ -15,7 +15,6 @@ import {
   planBrief,
   handoff,
   isRunning,
-  needsReview,
   taskEvents,
   type CrewPlan,
 } from "../model/crewTasks";
@@ -23,9 +22,43 @@ import type { TeammateTask } from "../model/types";
 import { availableOwner, workFiles } from "../model/crewCoordination";
 import { controlTask } from "../model/crewTaskControl";
 import { useCrewText } from "../model/crewI18n";
-import { queueReasonLabel, taskStateChip } from "./TaskCard";
+import { byAttention, crewStatus, projectName } from "../model/crewStatus";
+import {
+  FileDiff,
+  GitBranch,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  CornerDownRight,
+  Square,
+} from "../../../shared/ui/icons";
+import { queueReasonLabel } from "./TaskCard";
+import {
+  CrewEmpty,
+  CrewMenu,
+  CrewRow,
+  CrewSection,
+  CrewSegmented,
+  MateAvatar,
+  StatusGlyph,
+  type CrewMenuItem,
+} from "./CrewKit";
 import { TaskDiffModal } from "./TaskDiffModal";
 import "../styles/crewWorkspace.css";
+
+const VIEWS = ["Board", "List", "Timeline"] as const;
+const PRIORITIES = ["High", "Normal", "Low"];
+const EVENT_LABELS: Record<string, string> = {
+  starting: "Starting",
+  working: "Working",
+  waiting: "Needs you",
+  idle: "Paused",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Stopped",
+  queued: "Queued",
+};
 
 type Props = {
   sessions: readonly Session[];
@@ -51,7 +84,7 @@ export function CrewTasksView({ sessions, draft, clearDraft }: Props) {
     ),
   );
   const [edit, setEdit] = useState<CrewPlan | null>(null);
-  const [view, setView] = useState("Board");
+  const [view, setView] = useState<(typeof VIEWS)[number]>("Board");
   const [owner, setOwner] = useState("");
   const [project, setProject] = useState("");
   const [query, setQuery] = useState("");
@@ -69,9 +102,13 @@ export function CrewTasksView({ sessions, draft, clearDraft }: Props) {
     title.toLowerCase().includes(query.trim().toLowerCase());
   const visible = tasks
     .filter((t) => matches(t.teammateId, t.targetProjectCwd, t.title))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    .sort(byAttention);
+  const mate = (id: string) => profiles.find((p) => p.id === id);
+  const [dragging, setDragging] = useState("");
+  const [over, setOver] = useState("");
+  const form = useRef<HTMLFormElement>(null);
   const name = (id: string) =>
-    profiles.find((p) => p.id === id)?.name ?? "Unassigned";
+    mate(id)?.name ?? "Unassigned";
   const launchEditor = (plan: CrewPlan) => {
     setError("");
     setEdit(plan);
@@ -154,198 +191,266 @@ export function CrewTasksView({ sessions, draft, clearDraft }: Props) {
     .filter((p) => matches(p.teammateId, p.cwd, p.title))
     .sort(
       (a, b) =>
-        ["High", "Normal", "Low"].indexOf(a.priority) -
-        ["High", "Normal", "Low"].indexOf(b.priority),
+        PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority),
     );
   const inspect = (t: TeammateTask) => openTeammateUi(t.teammateId, t.taskId);
-  const backlog = filteredPlans.map((p) => (
-    <button
-      type="button"
-      key={p.id}
-      className="crew-work"
-      draggable
-      onDragStart={(e) =>
-        e.dataTransfer.setData("application/x-crew-plan", p.id)
-      }
-      onClick={() => launchEditor(p)}
-    >
-      <small>
-        {p.priority} · {name(p.teammateId)}
-      </small>
-      <strong>{p.title}</strong>
-      {p.due && <time>{p.due}</time>}
-      {p.dependsOn.length > 0 && (
-        <small>
-          {p.dependsOn.every((id) =>
+  const readiness = (p: CrewPlan) =>
+    !p.dependsOn.length
+      ? ""
+      : p.dependsOn.every((id) =>
             tasks.some((t) => t.taskId === id && t.state === "completed"),
           )
-            ? "Ready to start"
-            : "Waiting for prerequisites"}
-        </small>
-      )}
-    </button>
-  ));
-  const card = (t: TeammateTask) => (
-    <article className="crew-work" key={t.taskId}>
-      <small>
-        {name(t.teammateId)} ·{" "}
-        {t.progress?.pausedAt
-          ? "Paused"
-          : taskStateChip(t.state, translate).label}
-      </small>
-      <button className="text-left font-semibold" onClick={() => inspect(t)}>
-        {t.title}
-      </button>
-      {t.progress?.steps?.length ? (
-        <details>
-          <summary>
-            {t.progress.steps.filter((s) => s.done).length} of{" "}
-            {t.progress.steps.length} steps
-          </summary>
-          {t.progress.steps.map((step, i) => (
-            <p key={i}>
-              {step.done ? "✓" : "○"} {step.text}
-            </p>
-          ))}
-        </details>
-      ) : null}
-      {t.branch && (
-        <code className="truncate" title={t.branch}>
-          {t.branch}
-        </code>
-      )}
-      <span className="line-clamp-3">
-        {t.resultSummary ||
-          t.progress?.attention ||
-          (t.state === "queued" &&
-            queueReasonLabel(t.queueReason, translate)) ||
-          t.progress?.currentStep}
-      </span>
-      <div className="crew-tools">
-        <button className="tm-btn tm-btn--sm" onClick={() => inspect(t)}>
-          Inspect
-        </button>
-        {Boolean(t.progress?.pausedAt) ? (
-          <button
-            className="tm-btn tm-btn--sm"
-            disabled={
-              busy || sessions.some((s) => s.id === t.workerSessionId && s.busy)
-            }
-            onClick={() => void act(() => controlTask(t, "resume"))}
-          >
-            Resume
-          </button>
-        ) : (
-          ["working", "queued"].includes(t.state) && (
-            <button
-              className="tm-btn tm-btn--sm"
-              disabled={busy}
-              onClick={() => void act(() => controlTask(t, "pause"))}
-            >
-              Pause
-            </button>
-          )
-        )}
-        {["working", "queued", "waiting", "starting"].includes(t.state) && (
-          <button
-            className="tm-btn tm-btn--sm"
-            disabled={busy}
-            onClick={() => void act(() => controlTask(t, "stop"))}
-          >
-            Stop
-          </button>
-        )}
-        {t.branch && (
-          <button className="tm-btn tm-btn--sm" onClick={() => setDiff(t)}>
-            Diff
-          </button>
-        )}
-        {["failed", "cancelled"].includes(t.state) && (
-          <button
-            disabled={busy}
-            className="tm-btn tm-btn--sm"
-            onClick={() =>
-              void act(async () => {
-                await retryTeammateTask(t);
-              })
-            }
-          >
-            Retry
-          </button>
-        )}
+        ? "Ready to start"
+        : "Waiting for prerequisites";
+  const planMeta = (p: CrewPlan) =>
+    [
+      p.priority === "Normal" ? "" : `${p.priority} priority`,
+      p.due && `Due ${p.due}`,
+      readiness(p),
+    ].filter(Boolean);
+  const detail = (t: TeammateTask) =>
+    t.state === "queued"
+      ? queueReasonLabel(t.queueReason, translate)
+      : t.state === "waiting"
+        ? t.progress?.attention
+        : isRunning(t)
+          ? t.progress?.currentStep
+          : t.resultSummary || t.progress?.currentStep;
+  const resumeBlocked = (t: TeammateTask) =>
+    busy || sessions.some((s) => s.id === t.workerSessionId && s.busy);
+  const menu = (t: TeammateTask) => {
+    const items: CrewMenuItem[] = [];
+    if (["working", "queued"].includes(t.state))
+      items.push({
+        label: "Pause",
+        icon: <Pause className="size-3.5" />,
+        disabled: busy,
+        onSelect: () => void act(() => controlTask(t, "pause")),
+      });
+    if (t.branch)
+      items.push({
+        label: "View diff",
+        icon: <FileDiff className="size-3.5" />,
+        onSelect: () => setDiff(t),
+      });
+    items.push({
+      label: "Hand off",
+      icon: <CornerDownRight className="size-3.5" />,
+      onSelect: () =>
+        launchEditor({
+          ...newPlan("", t.teammateId, t.targetProjectCwd),
+          title: ("Follow up · " + t.title).slice(0, 300),
+          brief: [handoff(t), ...workFiles(t, sessions)].join("\n"),
+        }),
+    });
+    if (["working", "queued", "waiting", "starting"].includes(t.state))
+      items.push({
+        label: "Stop",
+        icon: <Square className="size-3.5" />,
+        danger: true,
+        disabled: busy,
+        onSelect: () => void act(() => controlTask(t, "stop")),
+      });
+    return <CrewMenu label={`${t.title} actions`} items={items} />;
+  };
+  const nextStep = (t: TeammateTask) => {
+    const status = crewStatus(t);
+    if (status === "needs" || status === "review")
+      return (
         <button
+          type="button"
+          className={`tm-btn tm-btn--sm${status === "needs" ? " tm-btn--primary" : ""}`}
+          onClick={() => inspect(t)}
+        >
+          {status === "needs" ? "Reply" : "Review"}
+        </button>
+      );
+    if (t.progress?.pausedAt && status === "paused")
+      return (
+        <button
+          type="button"
           className="tm-btn tm-btn--sm"
+          disabled={resumeBlocked(t)}
+          onClick={() => void act(() => controlTask(t, "resume"))}
+        >
+          <Play className="size-3" />
+          Resume
+        </button>
+      );
+    if (status === "failed" || status === "cancelled")
+      return (
+        <button
+          type="button"
+          className="tm-btn tm-btn--sm"
+          disabled={busy}
           onClick={() =>
-            launchEditor({
-              ...newPlan("", t.teammateId, t.targetProjectCwd),
-              title: ("Follow up · " + t.title).slice(0, 300),
-              brief: [handoff(t), ...workFiles(t, sessions)].join("\n"),
+            void act(async () => {
+              await retryTeammateTask(t);
             })
           }
         >
-          Hand off
+          <RotateCcw className="size-3" />
+          Retry
+        </button>
+      );
+    return null;
+  };
+  const steps = (t: TeammateTask) => {
+    const all = t.progress?.steps ?? [];
+    return all.length ? (
+      <span
+        className="crew-steps"
+        title={all.map((s) => (s.done ? "✓ " : "○ ") + s.text).join("\n")}
+      >
+        {all.filter((s) => s.done).length} of {all.length}
+      </span>
+    ) : null;
+  };
+  const backlog = filteredPlans.map((p) => (
+    <article
+      key={p.id}
+      className="crew-card"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("application/x-crew-plan", p.id);
+        window.setTimeout(() => setDragging(p.id));
+      }}
+      onDragEnd={() => {
+        setDragging("");
+        setOver("");
+      }}
+    >
+      <div className="crew-card__top">
+        <button
+          type="button"
+          className="crew-card__title"
+          onClick={() => launchEditor(p)}
+        >
+          {p.title}
         </button>
       </div>
+      {planMeta(p).length ? (
+        <span className="crew-card__line">{planMeta(p).join(" · ")}</span>
+      ) : null}
+      <div className="crew-card__foot">
+        <MateAvatar profile={mate(p.teammateId)} size={18} />
+        <span className="crew-clip">{name(p.teammateId)}</span>
+        <span className="crew-steps">Draft</span>
+      </div>
     </article>
+  ));
+  const card = (t: TeammateTask) => {
+    const line = detail(t);
+    return (
+      <article className="crew-card" key={t.taskId} data-status={crewStatus(t)}>
+        <div className="crew-card__top">
+          <StatusGlyph status={crewStatus(t)} label={EVENT_LABELS[t.state]} />
+          <button
+            type="button"
+            className="crew-card__title"
+            onClick={() => inspect(t)}
+          >
+            {t.title}
+          </button>
+          {menu(t)}
+        </div>
+        {line ? <span className="crew-card__line">{line}</span> : null}
+        <div className="crew-card__foot">
+          <MateAvatar profile={mate(t.teammateId)} size={18} />
+          <span className="crew-clip">{name(t.teammateId)}</span>
+          {t.branch ? (
+            <span className="inline-flex" title={t.branch}>
+              <GitBranch className="size-3" aria-label={`Branch ${t.branch}`} />
+            </span>
+          ) : null}
+          {nextStep(t) ?? steps(t)}
+        </div>
+      </article>
+    );
+  };
+  const row = (t: TeammateTask) => (
+    <CrewRow
+      key={t.taskId}
+      lead={<StatusGlyph status={crewStatus(t)} label={EVENT_LABELS[t.state]} />}
+      title={t.title}
+      onOpen={() => inspect(t)}
+      meta={
+        <>
+          <span>{name(t.teammateId)}</span>
+          {detail(t) ? <span className="crew-clip">{detail(t)}</span> : null}
+          {steps(t)}
+        </>
+      }
+      actions={
+        <>
+          {menu(t)}
+          {nextStep(t)}
+        </>
+      }
+    />
   );
-  const lanes =
-    view !== "Board"
-      ? []
-      : [
-          { title: "Backlog", items: backlog },
-          {
-            title: "In progress",
-            items: visible
-              .filter(
-                (t) =>
-                  isRunning(t) ||
-                  ["queued", "waiting", "idle"].includes(t.state),
-              )
-              .map(card),
-          },
-          {
-            title: "Review",
-            items: visible
-              .filter((t) => needsReview(t) || t.state === "failed")
-              .map(card),
-          },
-          {
-            title: "Closed",
-            items: visible
-              .filter(
-                (t) =>
-                  t.state === "cancelled" ||
-                  (t.state === "completed" && !needsReview(t)),
-              )
-              .map(card),
-          },
-        ];
+  const groups = [
+    {
+      title: "In progress",
+      rows: visible.filter((t) =>
+        ["needs", "working", "queued", "paused"].includes(crewStatus(t)),
+      ),
+    },
+    {
+      title: "Review",
+      rows: visible.filter((t) => ["review", "failed"].includes(crewStatus(t))),
+    },
+    {
+      title: "Closed",
+      rows: visible.filter((t) => ["done", "cancelled"].includes(crewStatus(t))),
+    },
+  ];
+  const lanes = [
+    { title: "Backlog", items: backlog, empty: "Drafts wait here." },
+    ...groups.map((g) => ({
+      title: g.title,
+      items: view === "Board" ? g.rows.map(card) : [],
+      empty: "Nothing here.",
+    })),
+  ];
+  const filtering = !!(query.trim() || owner || project);
+  const events = visible
+    .flatMap((task) => taskEvents(task).map((event) => ({ ...event, task })))
+    .sort((a, b) => b.at - a.at);
+  const days = new Map<string, typeof events>();
+  if (view === "Timeline")
+    for (const event of events) {
+      const day = new Date(event.at).toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      });
+      days.set(day, [...(days.get(day) ?? []), event]);
+    }
   const free =
     edit && availableOwner(profiles, tasks, edit.cwd, edit.teammateId);
   const patch = (changes: Partial<CrewPlan>) =>
     edit && setEdit({ ...edit, ...changes });
   return (
     <section className="crew-tasks" aria-label="Crew tasks">
-      <header className="crew-tools">
-        <h1 className="mr-auto text-xl font-semibold">Tasks</h1>
-        {["Board", "List", "Timeline"].map((v) => (
-          <button
-            className="tm-btn tm-btn--sm"
-            key={v}
-            aria-pressed={view === v}
-            onClick={() => setView(v)}
-          >
-            {v}
-          </button>
-        ))}
+      <header className="crew-head">
+        <h1>Tasks</h1>
         <button
-          className="tm-btn tm-btn--primary"
+          type="button"
+          className="tm-btn tm-btn--sm tm-btn--primary"
           onClick={() => launchEditor(fresh())}
         >
-          + New task
+          <Plus className="size-3.5" />
+          New task
         </button>
       </header>
-      <div className="crew-tools">
+      <div className="crew-toolbar">
+        <CrewSegmented
+          label="Task view"
+          value={view}
+          options={VIEWS}
+          onChange={setView}
+        />
         <input
           className="tm-input"
           placeholder="Find a task"
@@ -366,97 +471,154 @@ export function CrewTasksView({ sessions, draft, clearDraft }: Props) {
             </option>
           ))}
         </select>
-        <select
-          className="tm-input"
-          aria-label="Filter project"
-          value={project}
-          onChange={(e) => setProject(e.target.value)}
-        >
-          <option value="">All projects</option>
-          {projects.map((path) => (
-            <option key={path}>{path}</option>
-          ))}
-        </select>
+        {projects.length > 1 || project ? (
+          <select
+            className="tm-input"
+            aria-label="Filter project"
+            title={project || undefined}
+            value={project}
+            onChange={(e) => setProject(e.target.value)}
+          >
+            <option value="">All projects</option>
+            {projects.map((path) => (
+              <option key={path} value={path}>
+                {projectName(path)}
+              </option>
+            ))}
+          </select>
+        ) : null}
       </div>
       {error && !edit && <p role="alert">{error}</p>}
-      {view !== "Timeline" && backlog.length > 0 && (
-        <div className="crew-tools">
-          <small>Drag a draft to assign</small>
-          {profiles.map((p) => (
-            <button
-              key={p.id}
-              className="tm-btn tm-btn--sm"
-              onClick={() => setOwner(p.id)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                const plan = plans.find(
-                  (a) =>
-                    a.id === e.dataTransfer.getData("application/x-crew-plan"),
-                );
-                if (plan)
-                  void act(async () => persist({ ...plan, teammateId: p.id }));
-              }}
-            >
-              {p.name}
+      {!visible.length && (view === "Timeline" || !backlog.length) ? (
+        filtering ? (
+          <CrewEmpty title="No matching tasks." body="Try another name, teammate or project.">
+            <button type="button" className="tm-btn tm-btn--sm" onClick={clearFilters}>
+              Clear filters
             </button>
-          ))}
-        </div>
-      )}
-      {!visible.length &&
-      (view === "Timeline" || !backlog.length) &&
-      (query.trim() || owner || project) ? (
-        <div className="crew-tools justify-center py-8">
-          <span role="status">No matching tasks.</span>
-          <button className="tm-btn tm-btn--sm" onClick={clearFilters}>
-            Clear filters
-          </button>
-        </div>
+          </CrewEmpty>
+        ) : (
+          <CrewEmpty
+            title={view === "Timeline" ? "No task events yet" : "Give your crew its first task"}
+            body="Describe the outcome you want and pick who owns it. Each task runs in the background, and you review the result here before anything ships."
+          >
+            <button
+              type="button"
+              className="tm-btn tm-btn--primary"
+              onClick={() => launchEditor(fresh())}
+            >
+              Create a task
+            </button>
+          </CrewEmpty>
+        )
       ) : view === "Timeline" ? (
         <div>
-          {visible
-            .flatMap((task) =>
-              taskEvents(task).map((event) => ({ ...event, task })),
-            )
-            .sort((a, b) => b.at - a.at)
-            .map(({ at, label, task }) => (
-              <button
-                key={task.taskId + label}
-                className="crew-event"
-                onClick={() => inspect(task)}
-              >
-                <time>{new Date(at).toLocaleString()}</time>
-                <strong>{label}</strong> {task.title} · {name(task.teammateId)}
-              </button>
-            ))}
-          {!visible.length && "No task events yet."}
+          {[...days].map(([day, rows]) => (
+            <section key={day} className="crew-day">
+              <h2>{day}</h2>
+              {rows.map(({ at, label, task }) => (
+                <button
+                  type="button"
+                  key={task.taskId + label}
+                  onClick={() => inspect(task)}
+                >
+                  <time dateTime={new Date(at).toISOString()}>
+                    {new Date(at).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  <span>{EVENT_LABELS[label] ?? label}</span>
+                  <span className="crew-clip">{task.title}</span>
+                  <span className="crew-day__who">{name(task.teammateId)}</span>
+                </button>
+              ))}
+            </section>
+          ))}
         </div>
       ) : view === "List" ? (
-        <div className="crew-stack">
-          {backlog}
-          {visible.map(card)}
-          {!visible.length &&
-            !backlog.length &&
-            "Create a task or save a draft to get started."}
+        <div className="grid gap-6">
+          {groups.map((g) =>
+            g.rows.length ? (
+              <CrewSection key={g.title} title={g.title} count={g.rows.length}>
+                <ul className="crew-rows">{g.rows.map(row)}</ul>
+              </CrewSection>
+            ) : null,
+          )}
+          {filteredPlans.length ? (
+            <CrewSection title="Backlog" count={filteredPlans.length}>
+              <ul className="crew-rows">
+                {filteredPlans.map((p) => (
+                  <CrewRow
+                    key={p.id}
+                    lead={<MateAvatar profile={mate(p.teammateId)} size={20} />}
+                    title={p.title}
+                    onOpen={() => launchEditor(p)}
+                    meta={
+                      <>
+                        <span>{name(p.teammateId)}</span>
+                        {planMeta(p).map((item) => (
+                          <span key={item}>{item}</span>
+                        ))}
+                      </>
+                    }
+                  />
+                ))}
+              </ul>
+            </CrewSection>
+          ) : null}
         </div>
       ) : (
-        <div className="crew-lanes">
+        <div
+          className="crew-board"
+          style={{
+            gridTemplateColumns: lanes
+              .map((l) => (l.items.length ? "minmax(236px, 1fr)" : "132px"))
+              .join(" "),
+          }}
+        >
           {lanes.map((l) => (
-            <section key={l.title} className="crew-stack">
+            <section key={l.title} className="crew-lane" aria-label={l.title}>
               <h2>
-                {l.title} · {l.items.length}
+                {l.title}
+                <span className="crew-count">{l.items.length}</span>
               </h2>
               {l.items}
-              {!l.items.length && (
-                <small>
-                  {l.title === "Backlog"
-                    ? "Save a draft to plan work here."
-                    : "No tasks"}
-                </small>
-              )}
+              {!l.items.length && <p>{l.empty}</p>}
             </section>
           ))}
         </div>
       )}
+      {dragging ? (
+        <div className="crew-dropbar">
+          <span>Assign to</span>
+          {profiles.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              data-over={over === p.id}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (over !== p.id) setOver(p.id);
+              }}
+              onDragLeave={() => setOver("")}
+              onDrop={(e) => {
+                e.preventDefault();
+                const plan = plans.find(
+                  (a) =>
+                    a.id === e.dataTransfer.getData("application/x-crew-plan"),
+                );
+                setDragging("");
+                setOver("");
+                if (plan)
+                  void act(async () => persist({ ...plan, teammateId: p.id }));
+              }}
+            >
+              <MateAvatar profile={p} size={20} />
+              {p.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {diff && <TaskDiffModal task={diff} onClose={() => setDiff(null)} />}
       {edit && (
         <Modal
@@ -471,38 +633,106 @@ export function CrewTasksView({ sessions, draft, clearDraft }: Props) {
           }}
         >
           <form
-            className="tm crew-plan"
+            ref={form}
+            className="tm crew-compose"
             onSubmit={(e) => {
               e.preventDefault();
               void act(() => start(edit));
             }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                form.current?.requestSubmit();
+              }
+            }}
           >
+            <input
+              required
+              autoFocus
+              aria-label="Title"
+              placeholder="What should get done?"
+              maxLength={300}
+              className="tm-input crew-compose__title"
+              value={edit.title}
+              onChange={(e) => patch({ title: e.target.value })}
+            />
             <label>
-              Title
-              <input
-                required
-                maxLength={300}
+              Instructions
+              <textarea
                 className="tm-input"
-                value={edit.title}
-                onChange={(e) => patch({ title: e.target.value })}
+                rows={4}
+                placeholder="Context, constraints and links your teammate will need"
+                value={edit.brief}
+                onChange={(e) => patch({ brief: e.target.value })}
               />
             </label>
             <label>
-              Assign to
-              <select
-                required
+              Acceptance criteria
+              <textarea
                 className="tm-input"
-                value={edit.teammateId}
-                onChange={(e) => patch({ teammateId: e.target.value })}
-              >
-                <option value="">Choose teammate</option>
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} · {p.status}
-                  </option>
-                ))}
-              </select>
+                rows={2}
+                placeholder="How you will know it is finished"
+                value={edit.criteria}
+                onChange={(e) => patch({ criteria: e.target.value })}
+              />
             </label>
+            <div className="crew-compose__props">
+              <label>
+                Assign to
+                <select
+                  required
+                  className="tm-input"
+                  value={edit.teammateId}
+                  onChange={(e) => patch({ teammateId: e.target.value })}
+                >
+                  <option value="">Choose teammate</option>
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} · {p.status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Project
+                <input
+                  required
+                  className="tm-input"
+                  list="crew-projects"
+                  title={edit.cwd}
+                  value={edit.cwd}
+                  onChange={(e) => patch({ cwd: e.target.value, dependsOn: [] })}
+                />
+              </label>
+              <label>
+                Priority
+                <select
+                  className="tm-input"
+                  value={edit.priority}
+                  onChange={(e) =>
+                    patch({ priority: e.target.value as CrewPlan["priority"] })
+                  }
+                >
+                  {PRIORITIES.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Due date
+                <input
+                  type="date"
+                  className="tm-input"
+                  value={edit.due}
+                  onChange={(e) => patch({ due: e.target.value })}
+                />
+              </label>
+            </div>
+            <datalist id="crew-projects">
+              {projects.map((path) => (
+                <option key={path}>{path}</option>
+              ))}
+            </datalist>
             {free &&
               tasks.some(
                 (t) =>
@@ -518,94 +748,52 @@ export function CrewTasksView({ sessions, draft, clearDraft }: Props) {
                   {free.name} instead
                 </button>
               )}
-            <label>
-              Project
-              <input
-                required
-                className="tm-input"
-                list="crew-projects"
-                value={edit.cwd}
-                onChange={(e) => patch({ cwd: e.target.value, dependsOn: [] })}
-              />
-            </label>
-            <datalist id="crew-projects">
-              {projects.map((path) => (
-                <option key={path}>{path}</option>
-              ))}
-            </datalist>
-            <div className="crew-tools">
+            <details className="crew-more">
+              <summary>
+                Subtasks and prerequisites
+                {edit.dependsOn.length ? ` · ${edit.dependsOn.length}` : ""}
+              </summary>
               <label>
-                Priority
-                <select
-                  className="tm-input"
-                  value={edit.priority}
-                  onChange={(e) =>
-                    patch({ priority: e.target.value as CrewPlan["priority"] })
-                  }
-                >
-                  {["High", "Normal", "Low"].map((p) => (
-                    <option key={p}>{p}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Due date
-                <input
-                  type="date"
-                  className="tm-input"
-                  value={edit.due}
-                  onChange={(e) => patch({ due: e.target.value })}
-                />
-              </label>
-            </div>
-            {(["brief", "subtasks", "criteria"] as const).map((key, i) => (
-              <label key={key}>
-                {
-                  [
-                    "Instructions",
-                    "Subtasks, one per line",
-                    "Acceptance criteria",
-                  ][i]
-                }
+                Subtasks, one per line
                 <textarea
                   className="tm-input"
                   rows={2}
-                  value={edit[key]}
-                  onChange={(e) => patch({ [key]: e.target.value })}
+                  value={edit.subtasks}
+                  onChange={(e) => patch({ subtasks: e.target.value })}
                 />
               </label>
-            ))}
-            <details>
-              <summary>Prerequisites · {edit.dependsOn.length}</summary>
-              {tasks
-                .filter((t) => t.targetProjectCwd === edit.cwd)
-                .map((t) => (
-                  <label className="flex gap-2" key={t.taskId}>
-                    <input
-                      type="checkbox"
-                      checked={edit.dependsOn.includes(t.taskId)}
-                      onChange={(e) =>
-                        patch({
-                          dependsOn: e.target.checked
-                            ? [...edit.dependsOn, t.taskId]
-                            : edit.dependsOn.filter((id) => id !== t.taskId),
-                        })
-                      }
-                    />
-                    {t.title} · {t.state}
-                  </label>
-                ))}
+              <div>
+                {tasks
+                  .filter((t) => t.targetProjectCwd === edit.cwd)
+                  .map((t) => (
+                    <label className="crew-compose__check" key={t.taskId}>
+                      <input
+                        type="checkbox"
+                        checked={edit.dependsOn.includes(t.taskId)}
+                        onChange={(e) =>
+                          patch({
+                            dependsOn: e.target.checked
+                              ? [...edit.dependsOn, t.taskId]
+                              : edit.dependsOn.filter((id) => id !== t.taskId),
+                          })
+                        }
+                      />
+                      <StatusGlyph status={crewStatus(t)} label={EVENT_LABELS[t.state]} />
+                      {t.title}
+                    </label>
+                  ))}
+              </div>
               <p>
-                Start after completion to share prerequisite results with the
-                assignee.
+                The assignee receives each prerequisite’s result. Prerequisites
+                must be completed before the task can start.
               </p>
             </details>
             {error && <p role="alert">{error}</p>}
-            <div className="crew-tools">
+            <div className="crew-compose__foot">
               {plans.some((p) => p.id === edit.id) && (
                 <button
                   type="button"
-                  className="tm-btn"
+                  className="tm-btn tm-btn--ghost"
                   disabled={busy}
                   onClick={() =>
                     void act(async () => {
@@ -636,6 +824,7 @@ export function CrewTasksView({ sessions, draft, clearDraft }: Props) {
               <button
                 type="submit"
                 className="tm-btn tm-btn--primary"
+                title="Start task (⌘ or Ctrl + Return)"
                 disabled={busy || !edit.title.trim()}
               >
                 {busy ? "Starting…" : "Start task"}

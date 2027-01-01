@@ -7,9 +7,15 @@ import {
   formatTokenCount,
 } from "../model/usageAnalytics";
 import { formatUsd } from "../model/modelPricing";
+import { Segmented } from "../../../shared/ui/Segmented";
 import { BusyNote, EmptyNote, SourceBadge, UsageCard } from "./UsagePrimitives";
 
 type AttributionTab = "sessions" | "models" | "projects";
+const TABS: { value: AttributionTab; label: string }[] = [
+  { value: "sessions", label: "Sessions" },
+  { value: "models", label: "Models" },
+  { value: "projects", label: "Projects" },
+];
 type SessionSort = "tokens" | "cost" | "latency" | "turns";
 
 export function UsageAttributionPanel({
@@ -60,7 +66,7 @@ export function UsageAttributionPanel({
               aria-label="Sort sessions by"
               value={sessionSort}
               onChange={(e) => setSessionSort(e.target.value as SessionSort)}
-              className="h-6 rounded border border-content/15 bg-background-base px-1.5 text-[11px] text-content/75 focus:outline-none focus:ring-1 focus:ring-ring"
+              className="h-8 rounded-md border border-content/10 bg-surface px-2 text-[12px] text-content focus-visible:outline-2 focus-visible:outline-ring"
             >
               <option value="tokens">Sort: Tokens</option>
               <option value="cost">Sort: Cost</option>
@@ -68,45 +74,17 @@ export function UsageAttributionPanel({
               <option value="turns">Sort: Turns</option>
             </select>
           ) : null}
-          <div className="flex rounded-md border border-content/10 bg-content/5 p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setActiveTab("sessions")}
-              className={`rounded px-2 py-0.5 transition-colors ${
-                activeTab === "sessions"
-                  ? "bg-background-base font-medium text-content shadow-sm"
-                  : "text-content/60 hover:text-content"
-              }`}
-            >
-              Sessions
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("models")}
-              className={`rounded px-2 py-0.5 transition-colors ${
-                activeTab === "models"
-                  ? "bg-background-base font-medium text-content shadow-sm"
-                  : "text-content/60 hover:text-content"
-              }`}
-            >
-              Models
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("projects")}
-              className={`rounded px-2 py-0.5 transition-colors ${
-                activeTab === "projects"
-                  ? "bg-background-base font-medium text-content shadow-sm"
-                  : "text-content/60 hover:text-content"
-              }`}
-            >
-              Projects
-            </button>
-          </div>
+          <Segmented
+            label="Rank by"
+            value={activeTab}
+            options={TABS}
+            onChange={setActiveTab}
+            fitContent
+          />
         </div>
       }
     >
-      <div className="max-h-[260px] overflow-y-auto pr-1">
+      <div className="max-h-[340px] overflow-y-auto pr-1">
         {loading ? (
           <BusyNote />
         ) : activeTab === "sessions" ? (
@@ -132,7 +110,7 @@ export function UsageAttributionPanel({
                           }
                         : undefined
                     }
-                    className="group flex items-center justify-between gap-3 py-2 px-1 text-[12px] transition-colors hover:bg-content/5 rounded cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                    className={`group flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-[12px] transition-colors hover:bg-content/5 focus-visible:outline-2 focus-visible:outline-ring ${onSelectSession ? "cursor-pointer" : ""}`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 truncate">
@@ -142,12 +120,12 @@ export function UsageAttributionPanel({
                             : session.key}
                         </span>
                         {session.modelId ? (
-                          <span className="rounded bg-content/10 px-1 py-0.5 text-[10px] text-content/60">
+                          <span className="rounded bg-content/10 px-1 py-0.5 text-[11px] text-content/60">
                             {session.modelId}
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-2 text-[10px] text-content-muted">
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-content-muted">
                         <span>{session.totals.turns} turns</span>
                         {session.durationMs ? (
                           <span>• {formatDurationMs(session.durationMs)}</span>
@@ -163,7 +141,7 @@ export function UsageAttributionPanel({
                         {formatTokenCount(session.totals.total)}
                       </div>
                       {session.totals.reportedCost > 0 ? (
-                        <div className="text-[10px] font-mono text-content-muted">
+                        <div className="text-[11px] font-mono text-content-muted">
                           {formatUsd(session.totals.reportedCost)}
                         </div>
                       ) : null}
@@ -184,14 +162,14 @@ export function UsageAttributionPanel({
                   <div
                     key={`${model.provider}-${model.modelId}`}
                     onClick={() => onSelectModel?.(model.modelId)}
-                    className="group flex flex-col gap-1 py-2 px-1 text-[12px] transition-colors hover:bg-content/5 rounded cursor-pointer"
+                    className={`group flex flex-col gap-1.5 rounded-lg px-2 py-2.5 text-[12px] transition-colors hover:bg-content/5 ${onSelectModel ? "cursor-pointer" : ""}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 truncate">
                         <span className="font-medium text-content/90 truncate">
                           {model.modelId}
                         </span>
-                        <span className="rounded bg-content/10 px-1 py-0.2 text-[9px] text-content/60">
+                        <span className="rounded bg-content/10 px-1 py-0.2 text-[11px] text-content/60">
                           {model.provider}
                         </span>
                       </div>
@@ -199,13 +177,13 @@ export function UsageAttributionPanel({
                         {formatTokenCount(model.totals.total)}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-content/10 overflow-hidden">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-usage-accent/15">
                       <div
-                        className="h-full rounded-full bg-accent/70"
-                        style={{ width: `${Math.max(4, pct)}%` }}
+                        className="h-full rounded-full bg-usage-accent"
+                        style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[10px] text-content-muted">
+                    <div className="flex items-center justify-between text-[11px] text-content-muted">
                       <span>{formatExactTokens(model.totals.turns)} turns</span>
                       {model.avgTokensPerSecond > 0 ? (
                         <span>{Math.round(model.avgTokensPerSecond)} tok/s</span>
@@ -225,13 +203,13 @@ export function UsageAttributionPanel({
               return (
                 <div
                   key={project.key}
-                  className="flex items-center justify-between gap-2 py-2 px-1 text-[12px]"
+                  className="flex items-center justify-between gap-2 px-2 py-2.5 text-[12px]"
                 >
                   <div className="min-w-0 flex-1 truncate">
                     <div className="font-medium text-content/90 truncate">
                       {name}
                     </div>
-                    <div className="text-[10px] text-content-muted truncate">
+                    <div className="text-[11px] text-content-muted truncate">
                       {project.key} • {project.totals.turns} turns
                     </div>
                   </div>

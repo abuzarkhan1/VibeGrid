@@ -1,0 +1,20 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: normal
+- tapOn:
+    id: "Home.session.fixture"
+- tapOn:
+    id: "Thread.composer"
+- inputText: "Keep this draft"
+- setOrientation: LANDSCAPE_LEFT
+- assertVisible: "Keep this draft"
+- setOrientation: PORTRAIT
+- assertVisible: "Keep this draft"
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible: "Keep this draft"
+- assertVisible: "Desktop calls 0"

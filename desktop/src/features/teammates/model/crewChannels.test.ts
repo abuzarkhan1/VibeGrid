@@ -270,9 +270,9 @@ describe("crewChannels typed wait queue & ChannelWaitBanner", () => {
     expect(container!.textContent).toContain("+2 more");
 
     const buttons = [...container!.querySelectorAll("button")];
-    const openHolderBtn = buttons.find((b) => b.textContent?.trim() === "Open holder");
-    const notifyHolderBtn = buttons.find((b) => b.textContent?.trim() === "Notify holder");
-    const openWaiterBtn = buttons.find((b) => b.textContent?.trim() === "Open waiter");
+    const openHolderBtn = buttons.find((b) => b.textContent?.trim() === "Open blocker");
+    const notifyHolderBtn = buttons.find((b) => b.textContent?.trim() === "Ask to hand off");
+    const openWaiterBtn = buttons.find((b) => b.textContent?.trim() === "Open waiting teammate");
     expect(openHolderBtn).toBeDefined();
     expect(notifyHolderBtn).toBeDefined();
     expect(openWaiterBtn).toBeDefined();

@@ -1,4 +1,8 @@
 import { useEffect, type ReactNode } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
+import { creditBalanceUrl, formatCredits } from "../../sessions/model/credits";
+import type { CreditSpend } from "../model/creditSpend";
 import {
   accountUsageKey,
   type AccountUsage,
@@ -23,13 +27,15 @@ import { SourceBadge } from "./UsagePrimitives";
 
 const ACCOUNT_PROVIDERS: ProviderAccountProvider[] = ["claude", "codex", "devin"];
 const LIVE_REFRESH_MS = 60_000;
+const WORKBUDDY_BALANCE_URL = creditBalanceUrl("codebuddy")!;
 
-export function UsageQuotaSection({ accountUsage, opencode, pi, fx, hermes, onRefresh }: {
+export function UsageQuotaSection({ accountUsage, opencode, pi, fx, hermes, workbuddy = null, onRefresh }: {
   accountUsage: AccountUsage;
   opencode: ProviderRateLimits;
   pi: PiQuota;
   fx: FxCredits | null;
   hermes: HermesQuota | null;
+  workbuddy?: CreditSpend | null;
   onRefresh?: () => void;
 }) {
   const now = accountUsage.now;
@@ -122,6 +128,14 @@ export function UsageQuotaSection({ accountUsage, opencode, pi, fx, hermes, onRe
               <span className="text-ui-sm text-content-muted">Credit balance{fx.totalUsedUsd != null ? ` · $${fx.totalUsedUsd.toFixed(2)} used` : ""}</span>
             </div>
           ) : <Note>{fx ? fx.error ?? "Credits unavailable." : "Checking credits…"}</Note>}
+        </QuotaCard>
+        <QuotaCard provider="codebuddy" label="Credits spent in VibeGrid">
+          <div className="flex flex-col gap-1">
+            <span className="text-[22px] font-semibold tabular-nums">{workbuddy ? formatCredits(workbuddy.month) : "—"}</span>
+            <span className="text-ui-sm text-content-muted">This month{workbuddy ? ` · ${formatCredits(workbuddy.total)} in total` : ""}</span>
+          </div>
+          <Note>WorkBuddy does not share your remaining balance with other apps. Its website shows it, including credits spent elsewhere.</Note>
+          <SecondaryButton onClick={() => void openUrl(WORKBUDDY_BALANCE_URL).catch(() => undefined)}>Check balance</SecondaryButton>
         </QuotaCard>
       </div>
       <CursorTeamCard />

@@ -28,7 +28,7 @@ export function ChannelWaitBanner({
 
   return (
     <div
-      className="mx-4 mt-2 flex flex-col gap-1 rounded-xl border border-[var(--tm-border)] bg-content/[0.04] px-3 py-2 text-[11.5px]"
+      className="mx-4 mt-2 flex flex-col gap-1 rounded-[10px] bg-content/[0.04] py-1 pl-3 pr-1 text-[12px]"
       role="status"
       aria-live="polite"
       aria-label={t("crew.wait.bannerAria")}
@@ -41,7 +41,7 @@ export function ChannelWaitBanner({
           data-wait-item-reason={item.reason}
         >
           <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-content-muted">
-            <Clock className="size-3 shrink-0 text-[#f59e0b]" />
+            <Clock className="size-3 shrink-0 text-[var(--tm-warning)]" />
             <span className="truncate">{item.detail}</span>
           </span>
           <div className="flex shrink-0 items-center gap-1">

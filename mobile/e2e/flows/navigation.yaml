@@ -1,0 +1,25 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: normal
+- assertVisible:
+    id: "Screen.06"
+- tapOn:
+    id: "Tab.ProjectsTab"
+- assertVisible:
+    id: "Screen.07"
+- tapOn:
+    id: "Tab.InboxTab"
+- assertVisible:
+    id: "Screen.10"
+- tapOn:
+    id: "Tab.SettingsTab"
+- assertVisible:
+    id: "Screen.15"
+- tapOn: "Appearance"
+- assertVisible: "Appearance"
+- back
+- assertVisible:
+    id: "Screen.15"

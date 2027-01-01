@@ -1,0 +1,26 @@
+<resources>
+    <string name="share_label">Add to a chat</string>
+    <string name="widget_name">VibeGrid status</string>
+    <string name="widget_description">How many requests were waiting at the last sync</string>
+    <string name="widget_empty">Open VibeGrid to sync</string>
+    <string name="tile_name">VibeGrid</string>
+    <string name="tile_detail">Open connection</string>
+    <string name="shortcut_new">New chat</string>
+    <string name="shortcut_inbox">Inbox</string>
+    <string name="shortcut_connection">Connection</string>
+    <string name="channel_pending">Requests from agents</string>
+    <string name="channel_completed">Finished work</string>
+    <string name="channel_failed">Errors</string>
+    <string name="channel_updates">App updates</string>
+    <string name="updated_title">VibeGrid %s is installed</string>
+    <string name="updated_detail">Tap to open it again</string>
+    <string name="alert_review">Review</string>
+    <string name="alert_open">Open</string>
+    <string name="alert_private">New activity in VibeGrid</string>
+    <plurals name="widget_waiting">
+        <item quantity="one">%d request waiting</item>
+        <item quantity="other">%d requests waiting</item>
+    </plurals>
+    <string name="widget_none">Nothing waiting</string>
+    <string name="widget_synced">Last sync %s</string>
+</resources>

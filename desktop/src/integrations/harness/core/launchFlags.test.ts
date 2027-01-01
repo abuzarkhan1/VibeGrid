@@ -44,6 +44,7 @@ const FLAG_HARNESSES = [
   "antigravity",
   "devin",
   "stepcode",
+  "codebuddy",
 ] as const;
 
 describe("LAUNCH_FLAGS", () => {

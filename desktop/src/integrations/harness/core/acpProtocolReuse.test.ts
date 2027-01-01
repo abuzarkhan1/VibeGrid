@@ -16,6 +16,7 @@ const ACP_PROTOCOLS: Record<string, string> = {
   minimax: "providers/minimax/minimaxProtocol.ts",
   alysis: "providers/alysis/alysisProtocol.ts",
   stepcode: "providers/stepcode/stepcodeProtocol.ts",
+  codebuddy: "providers/codebuddy/codebuddyProtocol.ts",
 };
 
 const SHARED_EXPORTS = [

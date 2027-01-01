@@ -2790,7 +2790,7 @@ describe("per-account codex catalogs", () => {
       keyDown(rail, "End");
       expect(
         container
-          .querySelector('[role="tab"][aria-label="Step Code"]')
+          .querySelector('[role="tab"][aria-label="WorkBuddy Code"]')
           ?.getAttribute("aria-selected"),
       ).toBe("true");
     } finally {

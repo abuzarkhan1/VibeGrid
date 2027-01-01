@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Check, MoreHorizontal, Plus } from "../../shared/ui/icons";
 import { Group } from "../settings/ui/settingsPrimitives";
 import { openStudio, studioEvent, type StudioRequest } from "./command";
@@ -12,6 +12,7 @@ import {
   useLibrary,
 } from "./library";
 import { buildTheme, parseTheme, type Theme } from "./theme";
+import { revealTheme } from "./reveal";
 import { exportTheme } from "./share";
 import { SIGNATURE_ID, signature } from "./signature/definition";
 import "./themes.css";
@@ -92,6 +93,50 @@ function Thumbnail({ theme }: { theme: Theme }) {
     </span>
   );
 }
+function DesignCard({
+  name,
+  note,
+  look,
+  on,
+  disabled,
+  onPick,
+}: {
+  name: string;
+  note?: string;
+  look: "signature" | "classic";
+  on: boolean;
+  disabled: boolean;
+  onPick: (event: MouseEvent) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="vg-design"
+      data-look={look}
+      aria-label={name}
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={(event) => {
+        if (!on) onPick(event);
+      }}
+    >
+      <span aria-hidden className="vg-design-art">
+        {(["light", "dark"] as const).map((mode) => (
+          <span key={mode} className="vg-design-half" data-mode={mode}>
+            <span className="vg-design-rail" />
+            <span className="vg-design-title" />
+            <span className="vg-design-box" />
+          </span>
+        ))}
+      </span>
+      <span className="vg-design-foot">
+        <span className="truncate">{name}</span>
+        {note && <span className="vg-design-note">{note}</span>}
+        <span className="vg-design-check">{on && <Check className="size-3" />}</span>
+      </span>
+    </button>
+  );
+}
 export function MyThemes() {
   const { themes, active, undo, error } = useLibrary();
   const [more, setMore] = useState("");
@@ -158,25 +203,23 @@ export function MyThemes() {
       }
     >
       <div data-theme-library className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="vg-btn"
-          aria-pressed={!active}
-          onClick={() => activate(null)}
-        >
-          {!active && <Check className="size-3" />}Default
-        </button>
-        <button
-          type="button"
-          className="vg-btn"
-          disabled={pending}
-          aria-pressed={active === signature}
-          onClick={() => { if (active !== signature) activate(SIGNATURE_ID); }}
-        >
-          {active === signature && <Check className="size-3" />}
-          <span aria-hidden className="vg-signature-swatch" />
-          {signature.name}
-        </button>
+        <div className="vg-designs">
+          <DesignCard
+            name={signature.name}
+            note="Default"
+            look="signature"
+            on={active === signature}
+            disabled={pending}
+            onPick={(event) => revealTheme(() => activate(SIGNATURE_ID), event)}
+          />
+          <DesignCard
+            name="Classic"
+            look="classic"
+            on={!active}
+            disabled={pending}
+            onPick={(event) => revealTheme(() => activate(null), event)}
+          />
+        </div>
         {active && active !== signature && (
           <span className="min-w-0 truncate text-xs">{active.name}</span>
         )}
@@ -199,8 +242,8 @@ export function MyThemes() {
                 disabled={pending}
                 aria-label={"Apply " + t.name}
                 aria-pressed={active?.id === t.id}
-                onClick={() => {
-                  if (active?.id !== t.id) activate(t.id);
+                onClick={(event) => {
+                  if (active?.id !== t.id) revealTheme(() => activate(t.id), event);
                 }}
               >
                 <Thumbnail theme={t} />

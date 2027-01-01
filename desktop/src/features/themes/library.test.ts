@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import { buildTheme, starter } from "./theme";
-import { clearActiveSelection, refresh } from "./library";
+import { activate, clearActiveSelection, getActive, refresh, undoTheme } from "./library";
 
 afterEach(() => {
   localStorage.clear();
@@ -29,5 +29,20 @@ describe("theme library paint", () => {
     clearActiveSelection();
     expect(localStorage.getItem("vibegrid.activeThemeVars")).toBeNull();
     expect(document.documentElement.dataset.customTheme).toBeUndefined();
+  });
+
+  it("keeps undo useful when the same theme is applied twice", async () => {
+    const first = buildTheme(starter);
+    const second = buildTheme({ ...starter, name: "Second" });
+    localStorage.setItem(
+      "vibegrid.myThemes",
+      JSON.stringify([first, second].map((theme) => JSON.stringify(theme))),
+    );
+    await refresh();
+    activate(first.id);
+    activate(second.id);
+    activate(second.id);
+    undoTheme();
+    expect(getActive()?.id).toBe(first.id);
   });
 });

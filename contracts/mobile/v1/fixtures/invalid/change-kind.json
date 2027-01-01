@@ -1,0 +1,15 @@
+{
+  "schema": "change",
+  "value": {
+    "changes": [
+      {
+        "id": "1",
+        "epoch": "e1",
+        "projectId": "p1",
+        "revision": "r",
+        "kind": "wat"
+      }
+    ],
+    "cursor": "c1"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/mobile/v1/receipt.schema.json",
+  "title": "Receipt",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+    },
+    "state": {
+      "enum": [
+        "accepted",
+        "applied",
+        "rejected",
+        "unknown"
+      ]
+    },
+    "sessionId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+    },
+    "code": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "resultId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+    }
+  },
+  "required": [
+    "id",
+    "state"
+  ],
+  "additionalProperties": true
+}

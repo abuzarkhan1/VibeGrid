@@ -2,12 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 
 const input = (page: Page) =>
   page.locator("[data-session-composer] textarea:visible").first();
-const panel = (page: Page) =>
-  page.getByRole("dialog", { name: "Customize composer" });
-const button = (page: Page, name: string) =>
-  panel(page).getByRole("button", { name, exact: true });
-const open = (page: Page) =>
-  page.getByRole("button", { name: "Customize composer" }).first().click();
+async function setDesign(page: Page, design: Record<string, unknown> | null) {
+  await page.evaluate((settings) => {
+    const key = "vibegrid.composerDesign.v1";
+    if (settings) localStorage.setItem(key, JSON.stringify({ ...settings, v: 2 }));
+    else localStorage.removeItem(key);
+    window.dispatchEvent(new Event("vibegrid:composer-design"));
+  }, design);
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/tests/browser/session-pane.html");
@@ -23,38 +25,20 @@ test.beforeEach(async ({ page }) => {
   await expect(input(page)).toBeVisible();
 });
 
-test("previews, cancels, saves and resets without replacing a draft", async ({
-  page,
-}) => {
+test("honors saved preferences without a customization button", async ({ page }) => {
   const field = input(page);
+  await expect(page.locator('button[aria-label="Customize composer"]')).toHaveCount(0);
   await field.fill("Keep my draft");
-  await open(page);
-  await button(page, "Top").click();
-  await button(page, "Text").click();
-  await button(page, "Mono").click();
-  await panel(page).getByLabel("Placeholder").fill("Write here");
-  await panel(page).getByRole("slider", { name: "Font size" }).press("End");
+  await setDesign(page, {
+    toolbar: "Top", face: "Mono", size: 22, placeholder: "Write here",
+    action: "Square", attach: "Hidden",
+  });
   await expect(field).toHaveCSS("font-size", "22px");
   await expect(page.locator(".composer-highlight").first()).toHaveCSS(
     "font-size",
     "22px",
   );
   await expect(field).toHaveAttribute("placeholder", "Write here");
-  await page.keyboard.press("Escape");
-  await expect(panel(page)).toHaveCount(0);
-  await expect(field).not.toHaveCSS("font-size", "22px");
-  await expect(field).toHaveValue("Keep my draft");
-  await open(page);
-  await button(page, "Layout").click();
-  await button(page, "Top").click();
-  await button(page, "Style").click();
-  await button(page, "Square").click();
-  await button(page, "Tools").click();
-  await panel(page)
-    .getByRole("group", { name: "Attach files" })
-    .getByText("Hidden")
-    .click();
-  await button(page, "Apply").click();
   await expect(field).toHaveValue("Keep my draft");
   await expect(page.locator(".composer-send").first()).toHaveCSS(
     "border-radius",
@@ -66,9 +50,7 @@ test("previews, cancels, saves and resets without replacing a draft", async ({
   await expect(page.getByRole("button", { name: "Attach files" })).toHaveCount(
     0,
   );
-  await open(page);
-  await button(page, "Reset").click();
-  await button(page, "Apply").click();
+  await setDesign(page, null);
   await expect(
     page.getByRole("button", { name: "Attach files" }).first(),
   ).toBeVisible();
@@ -86,14 +68,7 @@ test("edits a selection inline and sends the formatted message on a narrow scree
   );
   const field = input(page);
   await field.fill("Review these changes");
-  await open(page);
-  await button(page, "Tools").click();
-  await panel(page).getByRole("switch", { name: "Formatting bar" }).click();
-  await button(page, "Layout").click();
-  await panel(page).getByRole("slider", { name: "Width" }).press("Home");
-  await button(page, "Style").click();
-  await button(page, "Label").click();
-  await button(page, "Apply").click();
+  await setDesign(page, { formatting: true, width: 65, action: "Label" });
   await field.evaluate((el) =>
     (el as HTMLTextAreaElement).setSelectionRange(7, 12),
   );
@@ -118,15 +93,7 @@ test("keeps the overlay aligned across long drafts, access changes and multiline
 }) => {
   const field = input(page);
   await field.fill("one\ntwo");
-  await open(page);
-  await button(page, "Tools").click();
-  await panel(page).getByRole("switch", { name: "Formatting bar" }).click();
-  await panel(page).getByRole("switch", { name: "Access label" }).click();
-  await button(page, "Layout").click();
-  await panel(page).getByRole("slider", { name: "Max height" }).press("End");
-  await button(page, "Text").click();
-  await button(page, "Mono").click();
-  await button(page, "Apply").click();
+  await setDesign(page, { formatting: true, accessLabel: false, height: 360, face: "Mono" });
   await expect(page.locator("[data-access-picker-trigger]")).toBeVisible();
   await field.selectText();
   await page.getByRole("button", { name: "List", exact: true }).click();
@@ -139,9 +106,7 @@ test("keeps the overlay aligned across long drafts, access changes and multiline
       page.locator(".composer-highlight").evaluate((el) => el.scrollTop),
     )
     .toBe(120);
-  await open(page);
-  await button(page, "Reset").click();
-  await button(page, "Apply").click();
+  await setDesign(page, null);
   await expect(field).toHaveCSS("height", "160px");
   await expect(field).toHaveValue("long **draft**\n".repeat(50));
 });
@@ -151,6 +116,7 @@ test("switches frost and mascot together and follows the Appearance accent", asy
 }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto("/tests/browser/workspace-performance.html?parity");
+  await expect(page.locator("[data-workspace-surface]")).toBeVisible({ timeout: 20_000 });
   const shell = page.locator("[data-session-composer]:visible").first();
   const winter = page.getByRole("switch", { name: "Frost and 3D mascot" });
   const crown = shell.locator("[data-composer-winter-crown]");
@@ -158,19 +124,12 @@ test("switches frost and mascot together and follows the Appearance accent", asy
   const loop = shell.locator(".composer-accent-loop");
   await expect(crown).toHaveCount(1);
   await expect(mascot).toHaveCount(1);
-  await open(page);
-  await button(page, "Style").click();
+  await appearance();
   await winter.click();
+  await page.keyboard.press("Escape");
   await expect(crown).toHaveCount(0);
   await expect(mascot).toHaveCount(0);
   await expect(loop).toBeVisible();
-  await button(page, "Cancel").click();
-  await expect(mascot).toHaveCount(1);
-  await expect(loop).toHaveCount(0);
-  await open(page);
-  await button(page, "Style").click();
-  await winter.click();
-  await button(page, "Apply").click();
   await page.reload();
   await expect(loop).toBeVisible();
   await expect(loop.locator("g")).toHaveCSS(

@@ -1,0 +1,15 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: answeredFirst
+- tapOn:
+    id: "Home.pending.ask-tests"
+- tapOn:
+    id: "Decision.allow"
+- extendedWaitUntil:
+    visible: "Already answered on your computer"
+    timeout: 10000
+- assertNotVisible:
+    id: "Decision.allow"

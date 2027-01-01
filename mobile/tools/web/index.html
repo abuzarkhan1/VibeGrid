@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>VibeGrid mobile fixture</title>
+    <style>
+      @font-face {
+        font-family: "DMSans-Regular";
+        src: url("/fonts/DMSans-Regular.ttf");
+      }
+      @font-face {
+        font-family: "DMSans-Medium";
+        src: url("/fonts/DMSans-Medium.ttf");
+      }
+      @font-face {
+        font-family: "DMSans-Bold";
+        src: url("/fonts/DMSans-Bold.ttf");
+      }
+      @font-face {
+        font-family: "JetBrainsMono-Regular";
+        src: url("/fonts/JetBrainsMono-Regular.ttf");
+      }
+      @font-face {
+        font-family: "JetBrainsMono-Medium";
+        src: url("/fonts/JetBrainsMono-Medium.ttf");
+      }
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+      }
+      #root {
+        display: flex;
+      }
+      body {
+        overflow: hidden;
+      }
+      input:focus,
+      textarea:focus {
+        outline: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

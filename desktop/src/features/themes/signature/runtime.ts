@@ -52,27 +52,13 @@ export function startSignatureMotion() {
     )
       return stop();
     const changed = new Set<boolean>();
-    for (const { target, attributeName, oldValue } of records) {
+    for (const { target, attributeName } of records) {
       if (
         !(target instanceof HTMLElement) ||
         !target.isConnected ||
         !target.animate
       )
         continue;
-      if (
-        attributeName === "data-step-state" &&
-        oldValue === "running" &&
-        target.dataset.stepState === "settled"
-      ) {
-        play(
-          target,
-          ["accent", "state-done", "state-done"].map((color, i) => ({
-            boxShadow:
-              "inset " + (i === 2 ? 0 : 2) + "px 0 var(--color-" + color + ")",
-          })),
-          460,
-        );
-      }
       const tab = attributeName === "data-title-tab-active";
       if (!tab && attributeName !== "aria-current") continue;
       const item = tab ? "[data-title-tab]" : ".rail-row";
@@ -162,7 +148,6 @@ export function startSignatureMotion() {
     subtree: true,
     attributeOldValue: true,
     attributeFilter: [
-      "data-step-state",
       "aria-current",
       "data-title-tab-active",
       "data-motion",

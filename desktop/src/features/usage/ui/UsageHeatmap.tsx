@@ -13,11 +13,11 @@ import { Segmented } from "../../../shared/ui/Segmented";
 import { BusyNote, SourceBadge, UsageCard } from "./UsagePrimitives";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const LEVEL_CLASS = [
+export const HEATMAP_LEVELS = [
   "bg-content/[0.06]",
   "bg-usage-accent/25",
-  "bg-usage-accent/45",
-  "bg-usage-accent/70",
+  "bg-usage-accent/50",
+  "bg-usage-accent/75",
   "bg-usage-accent",
 ];
 const MODES = [
@@ -84,6 +84,7 @@ export function UsageHeatmap({
   return (
     <UsageCard
       title="Activity"
+      description={mode === "day" ? "Tokens per day, last 12 months" : "Tokens by weekday and hour, last 12 months"}
       badge={<SourceBadge source="local-turn-log" />}
       action={
         <Segmented
@@ -168,14 +169,14 @@ export function UsageHeatmap({
               </table></span>
             </>
           )}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-content-muted">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-content-muted">
             <span>{unreportedLabel(values)}</span>
             <span className="inline-flex items-center gap-1">
               Less
-              {LEVEL_CLASS.map((className) => (
+              {HEATMAP_LEVELS.map((className) => (
                 <span
                   key={className}
-                  className={`size-2.5 rounded-[2px] ${className}`}
+                  className={`size-2.5 rounded-[3px] ${className}`}
                   aria-hidden
                 />
               ))}
@@ -238,7 +239,7 @@ function DayGrid({
   );
 }
 
-function monthLabels(weeks: (HeatmapDay | null)[][]): (string | null)[] {
+export function monthLabels(weeks: (HeatmapDay | null)[][]): (string | null)[] {
   let previous = "";
   return weeks.map((week) => {
     const first = week.find((day): day is HeatmapDay => day != null);
@@ -281,7 +282,7 @@ function DayCell({
             }
           : undefined
       }
-      className={`aspect-square min-w-3 rounded-[5px] ${LEVEL_CLASS[level]} ${unknown ? "ring-1 ring-inset ring-content/25" : ""} hover:ring-2 hover:ring-usage-accent/60 focus-visible:outline-2 focus-visible:outline-ring ${onSelectDate ? "cursor-pointer" : ""}`}
+      className={`aspect-square min-w-3 rounded-[4px] ${HEATMAP_LEVELS[level]} ${unknown ? "ring-1 ring-inset ring-content/25" : ""} hover:ring-2 hover:ring-usage-accent/60 focus-visible:outline-2 focus-visible:outline-ring ${onSelectDate ? "cursor-pointer" : ""}`}
       title={label}
     />
   );
@@ -305,9 +306,9 @@ function HourGrid({
       className="overflow-x-auto pb-1"
     >
       <div
-        className="inline-grid items-center gap-[3px] text-[9px] leading-3 text-content-muted"
+        className="grid min-w-[34rem] items-center gap-[3px] text-[10px] leading-4 text-content-muted"
         style={{
-          gridTemplateColumns: `2.2rem repeat(24, 0.75rem)`,
+          gridTemplateColumns: "2.2rem repeat(24, minmax(0, 1fr))",
         }}
       >
         <span />
@@ -322,7 +323,7 @@ function HourGrid({
             {hours.map((hour) => (
               <span
                 key={hour}
-                className={`size-3 rounded-[2px] ${LEVEL_CLASS[heatmapLevel(grid[weekday][hour], max)]} hover:ring-1 hover:ring-content/30`}
+                className={`h-5 rounded-[4px] ${HEATMAP_LEVELS[heatmapLevel(grid[weekday][hour], max)]} hover:ring-1 hover:ring-content/30`}
                 title={`${day} ${String(hour).padStart(2, "0")}:00 · ${formatExactTokens(grid[weekday][hour])} ${METRIC_LABELS[metric].toLowerCase()}`}
                 aria-hidden
               />

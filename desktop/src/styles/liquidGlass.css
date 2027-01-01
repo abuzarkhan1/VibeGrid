@@ -147,7 +147,7 @@ html.theme-glass:not([data-custom-theme]) {
     mask-image: linear-gradient(transparent, black 75%);
   }
   & .chat-landing-title {
-    font: 660 clamp(26px, 4.2cqi, 42px)/1.16 Geist, sans-serif;
+    font: 660 clamp(22px, 3.4cqi, 32px)/1.16 Geist, sans-serif;
     letter-spacing: -.05em;
     text-wrap: balance;
     color: var(--color-content);
@@ -160,7 +160,6 @@ html.theme-glass:not([data-custom-theme]) {
   & [data-composer-frost-backdrop] { opacity: .14; }
   @container (height >= 540px) {
     & .landing-stage { flex: none; margin-block: auto 18px; }
-    & .landing-suggestions { order: 1; align-self: center; margin: 10px auto 0; }
     & .landing-pane [data-chat-column]::after { content: ""; order: 2; margin-top: auto; }
   }
   & [data-composer-shell] { background: transparent; border-color: transparent; }

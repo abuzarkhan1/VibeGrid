@@ -1,0 +1,2 @@
+-keep class com.vibegrid.mobile.** extends com.facebook.react.bridge.ReactContextBaseJavaModule { *; }
+-dontwarn org.conscrypt.**

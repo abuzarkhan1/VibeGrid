@@ -185,7 +185,7 @@ test("mirrors changes between windows without overwriting saved accent, wallpape
   await expect(root(other)).toHaveAttribute("data-motion", "reduced");
   await page
     .locator("[data-theme-library]")
-    .getByRole("button", { name: "Default" })
+    .getByRole("button", { name: "Classic" })
     .click();
   await expect(root(other)).not.toHaveAttribute("data-design");
   await expect(root(other)).toHaveCSS(
@@ -342,4 +342,27 @@ test("Signature selection follows keyboard input and respects reduced motion", a
     )
     .toBe("none");
   await expect(selected).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
+test("a first run starts in Signature and a saved look is left alone", async ({ browser }) => {
+  const read = async (saved: Record<string, string>) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.route("**/src/main.tsx*", (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "" }),
+    );
+    await page.addInitScript((entries) => {
+      for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+    }, saved);
+    await page.goto("/");
+    const found = await page.evaluate(() => [
+      localStorage.getItem("vibegrid.activeTheme"),
+      localStorage.getItem("vibegrid.colorScheme"),
+    ]);
+    await context.close();
+    return found;
+  };
+  expect(await read({})).toEqual(["signature", "system"]);
+  expect(await read({ "vibegrid.colorScheme": "glass" })).toEqual([null, "glass"]);
+  expect(await read({ "vibegrid.accentColor": "#ff0000" })).toEqual([null, null]);
 });

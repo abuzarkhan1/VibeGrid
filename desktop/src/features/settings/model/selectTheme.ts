@@ -1,15 +1,10 @@
-import { prefersReducedMotion } from "../../../shared/lib/motion";
+import { revealTheme } from "../../themes/reveal";
 import { applyThemePreference, saveThemePreference, type ThemePreference } from "./appearance";
 
 export function selectTheme(theme: ThemePreference) {
-  const commit = () => {
+  const event = window.event instanceof MouseEvent ? window.event : undefined;
+  revealTheme(() => {
     applyThemePreference(theme);
     saveThemePreference(theme);
-  };
-  if (prefersReducedMotion() || !document.startViewTransition) {
-    commit();
-    return;
-  }
-  const transition = document.startViewTransition(commit);
-  void transition.ready.catch(() => {});
+  }, event);
 }

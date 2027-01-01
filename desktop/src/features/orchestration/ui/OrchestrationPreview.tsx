@@ -12,7 +12,17 @@ import type {
   OrchestrationChoice,
   ProposedTask,
 } from "../model/orchestrationPlan";
-import { orchestrator } from "../model/orchestration";
+import { orchestrationWaves, withoutProposedTask } from "../model/orchestrationPlan";
+import { orchestrator, type OrchestrationTask } from "../model/orchestration";
+import {
+  ListField,
+  RunProgress,
+  TaskFacts,
+  TaskState,
+  liveTaskState,
+  shortDuration,
+  useNow,
+} from "./OrchestrationTaskParts";
 import { resizeComposer } from "../../sessions/model/composerResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import {
@@ -389,8 +399,9 @@ function WorkerHelp() {
             How many workers run at once
           </div>
           <div className="mt-1 text-[11px] leading-4 text-content-muted">
-            Tasks wait for an available worker and their dependencies. Workers
-            share the same project folder.
+            Each worker edits its own copy of the project. Its changes reach
+            your folder only after the lead reviews them. Tasks that touch the
+            same files take turns.
           </div>
         </Popover>
       )}
@@ -429,12 +440,98 @@ function InstructionsField({
   );
 }
 
+type TaskRow = { task: ProposedTask; live?: OrchestrationTask };
+
+const RUN_LABEL = {
+  active: "Running",
+  paused: "Paused",
+  stopped: "Stopped",
+  finished: "Finished",
+} as const;
+const VISIBLE_TASKS = 6;
+
+function RevisePlan({
+  busy,
+  onSend,
+}: {
+  busy: boolean;
+  onSend(feedback: string): boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) input.current?.focus();
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
+  const send = () => {
+    if (text.trim() && onSend(text.trim())) setText("");
+  };
+  if (!open)
+    return (
+      <button
+        ref={trigger}
+        type="button"
+        disabled={busy}
+        onClick={() => setOpen(true)}
+        className="rounded-md px-1.5 py-1 text-[11px] text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-35"
+      >
+        Ask for changes
+      </button>
+    );
+  return (
+    <div className="flex w-full items-end gap-2">
+      <textarea
+        ref={input}
+        rows={2}
+        aria-label="What should change in this plan"
+        placeholder="For example: keep the API as it is and only change the settings screen"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          } else if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            send();
+          }
+        }}
+        className="min-w-0 flex-1 resize-none rounded-md border border-content/12 bg-background-base/40 px-2 py-1.5 text-[12px] leading-5 text-content outline-none placeholder:text-content-muted focus:border-content/30"
+      />
+      <button
+        type="button"
+        onClick={close}
+        className="h-7 rounded-md px-2 text-[11px] text-content-muted hover:bg-content/8 hover:text-content"
+      >
+        Close
+      </button>
+      <button
+        type="button"
+        disabled={busy || !text.trim()}
+        onClick={send}
+        className="h-7 rounded-md bg-content/12 px-2.5 text-[11px] font-medium text-content hover:bg-content/20 disabled:opacity-35"
+      >
+        Revise plan
+      </button>
+    </div>
+  );
+}
+
 export function OrchestrationPreview({
   block,
   busy,
+  superseded,
 }: {
   block: Block;
   busy?: boolean;
+  superseded?: boolean;
 }) {
   const actions = useContext(OrchestrationActions);
   const runs = useSyncExternalStore(
@@ -451,6 +548,7 @@ export function OrchestrationPreview({
   const [error, setError] = useState<string>();
   const [expanded, setExpanded] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
   useEffect(() => {
     if (actions)
       void orchestrator
@@ -458,10 +556,52 @@ export function OrchestrationPreview({
         .catch((reason: unknown) => setError(String(reason)));
   }, [actions, proposal.leadId]);
   const editable =
-    proposal.status === "ready" && !run && !pending && !busy && !!actions;
+    proposal.status === "ready" &&
+    !run &&
+    !pending &&
+    !busy &&
+    !superseded &&
+    !!actions;
   const planning = proposal.status === "planning";
   const starting = pending || proposal.status === "starting";
-  const visible = showAll ? proposal.tasks : proposal.tasks.slice(0, 3);
+  const working = !!run?.tasks.some(
+    (task) => task.status === "running" || task.status === "cancelling",
+  );
+  const now = useNow(run?.status === "active" || working);
+  const waves = orchestrationWaves(proposal.tasks);
+  const waveOf = new Map(
+    waves.flatMap((wave, index) => wave.map((id) => [id, index] as const)),
+  );
+  const planned: TaskRow[] = waves.flat().map((id) => ({
+    task: proposal.tasks.find((task) => task.id === id)!,
+    live: run?.tasks.find((task) => task.assignmentId === id),
+  }));
+  const added: TaskRow[] = (run?.tasks ?? [])
+    .filter(
+      (task) =>
+        !proposal.tasks.some((entry) => entry.id === task.assignmentId) &&
+        !proposal.tasks.some((entry) => entry.id === task.id),
+    )
+    .map((live) => ({ task: live, live }));
+  const rows = [...planned, ...added];
+  const visible =
+    showAll || rows.length <= VISIBLE_TASKS
+      ? rows
+      : rows.slice(0, VISIBLE_TASKS - 1);
+  const stateOf = (live: OrchestrationTask) =>
+    liveTaskState(live, run!.status, !!orchestrator.pendingInput(live));
+  const elapsedOf = (live: OrchestrationTask) => {
+    const dispatch = run?.dispatches?.find(
+      (entry) => entry.id === (live.activeDispatchId ?? live.lastDispatchId),
+    );
+    if (!dispatch) return undefined;
+    const end = live.activeDispatchId ? now : dispatch.settledAt;
+    return end ? shortDuration(end - dispatch.startedAt) : undefined;
+  };
+  const resumeBlocker =
+    run?.status === "paused"
+      ? orchestrator.resumeBlocker(run.leadId)
+      : undefined;
   const perform = async (fn: () => Promise<void>) => {
     setPending(true);
     setError(undefined);
@@ -501,7 +641,7 @@ export function OrchestrationPreview({
             <MessageMultiple className="size-4" strokeWidth={1.75} />
           )}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-40 flex-1">
           <div className="truncate text-[13px] font-medium leading-tight text-content/90">
             {planning ? "Planning assignments…" : proposal.title}
           </div>
@@ -534,7 +674,7 @@ export function OrchestrationPreview({
               Try again
             </button>
           )}
-          {!run && ["ready", "starting"].includes(proposal.status) && (
+          {!run && !superseded && ["ready", "starting"].includes(proposal.status) && (
             <button
               className="flex h-7 items-center gap-1.5 rounded-md bg-content px-2.5 text-[11px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40"
               disabled={!editable}
@@ -544,6 +684,53 @@ export function OrchestrationPreview({
             >
               <Play className="size-3" strokeWidth={1.75} />
               {starting ? "Starting…" : "Confirm & start"}
+            </button>
+          )}
+          {run && ["active", "paused"].includes(run.status) && (
+            <button
+              className={`${secondary} ${confirmStop ? "text-state-danger" : ""}`}
+              disabled={pending}
+              onBlur={() => setConfirmStop(false)}
+              onClick={() => {
+                if (!confirmStop) {
+                  setConfirmStop(true);
+                  return;
+                }
+                setConfirmStop(false);
+                void perform(async () => {
+                  await orchestrator.stopForSession(run.leadId);
+                });
+              }}
+            >
+              {confirmStop ? "Stop all agents?" : "Stop run"}
+            </button>
+          )}
+          {run?.status === "paused" && (
+            <button
+              className={secondary}
+              disabled={
+                pending ||
+                working ||
+                !!resumeBlocker ||
+                orchestrator.resumeLeadBusy(run.leadId)
+              }
+              title={
+                resumeBlocker
+                  ? `Stop ${resumeBlocker.title || "the other conversation"} before resuming`
+                  : "Continue interrupted and queued work"
+              }
+              onClick={() =>
+                void perform(() =>
+                  orchestrator.start(
+                    run.leadId,
+                    run.allowedHarnesses,
+                    run.maxWorkers,
+                  ),
+                )
+              }
+            >
+              <Play className="size-3" strokeWidth={1.75} />
+              Resume
             </button>
           )}
           {run && (
@@ -566,16 +753,39 @@ export function OrchestrationPreview({
         </div>
       </div>
       {planning && (
-        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content/50">
+        <p className="px-3 pb-2.5 text-[12px] leading-5 text-content-muted">
           {proposal.settings.choices.length
             ? "Your lead is choosing tasks and worker models. Review the assignments here before starting."
             : "Checking available harnesses and models…"}
         </p>
       )}
-      {!!proposal.tasks.length && (
+      {!planning && proposal.summary && (
+        <p className="whitespace-pre-wrap px-3 pb-2.5 text-[12px] leading-5 text-content/75">
+          {proposal.summary}
+        </p>
+      )}
+      {run && !!rows.length && (
+        <RunProgress
+          tones={rows.flatMap((row) =>
+            row.live ? [stateOf(row.live).tone] : [],
+          )}
+        />
+      )}
+      {!!rows.length && (
         <ul className="border-t border-stroke py-1">
-          {visible.map((task) => {
+          {visible.map(({ task, live }, position) => {
             const index = proposal.tasks.indexOf(task);
+            const wave = waveOf.get(task.id);
+            const previous = visible[position - 1]?.task.id;
+            const heading =
+              wave === undefined
+                ? index < 0 && (!previous || waveOf.has(previous))
+                  ? "Added by the lead"
+                  : undefined
+                : waves.length > 1 &&
+                    (previous === undefined || waveOf.get(previous) !== wave)
+                  ? `Step ${wave + 1}${waves[wave].length > 1 ? ` · ${waves[wave].length} tasks side by side` : ""}`
+                  : undefined;
             const open = expanded.includes(task.id);
             const taskChoice = proposal.settings.choices.find(
               (choice) =>
@@ -588,6 +798,11 @@ export function OrchestrationPreview({
                 : undefined;
             return (
               <li key={task.id}>
+                {heading && (
+                  <div className="px-3 pb-0.5 pt-2 text-[11px] leading-4 text-content-muted">
+                    {heading}
+                  </div>
+                )}
                 <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 hover:bg-content/5">
                   <button
                     type="button"
@@ -600,7 +815,7 @@ export function OrchestrationPreview({
                           : [...prev, task.id],
                       )
                     }
-                    className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-content/65 hover:text-content"
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-content/80 hover:text-content"
                   >
                     {open ? (
                       <ChevronDown className="size-3.5 shrink-0" />
@@ -611,7 +826,7 @@ export function OrchestrationPreview({
                       {task.title}
                     </span>
                   </button>
-                  <div className="max-w-[60%] min-w-0">
+                  <div className="flex max-w-[60%] min-w-0 items-center gap-3">
                     {editable ? (
                       <AssignmentModel
                         task={task}
@@ -626,7 +841,7 @@ export function OrchestrationPreview({
                       />
                     ) : (
                       <span
-                        className="flex min-w-0 items-center gap-1.5 text-[11px] text-content/50"
+                        className="flex min-w-0 items-center gap-1.5 text-[11px] text-content-muted"
                         title={HARNESS_TITLE[task.harness]}
                       >
                         <HarnessIcon
@@ -639,10 +854,13 @@ export function OrchestrationPreview({
                         </span>
                       </span>
                     )}
+                    {live && (
+                      <TaskState {...stateOf(live)} elapsed={elapsedOf(live)} />
+                    )}
                   </div>
                 </div>
                 {open && (
-                  <div className="space-y-2.5 px-3 pb-3 pl-8 text-[11px] leading-4 text-content-muted">
+                  <div className="space-y-2.5 px-3 pb-3 pl-8 pt-1.5 text-[11px] leading-4 text-content-muted">
                     {editable ? (
                       <>
                         <label className="block">
@@ -665,11 +883,35 @@ export function OrchestrationPreview({
                             onChange={(prompt) => change(task.id, { prompt })}
                           />
                         </label>
+                        <ListField
+                          label="Done when (one per line)"
+                          name={`Done when for task ${index + 1}`}
+                          placeholder="npm test passes"
+                          values={task.acceptance ?? []}
+                          className={field}
+                          onChange={(acceptance) =>
+                            change(task.id, { acceptance })
+                          }
+                        />
+                        <ListField
+                          label="May edit (one path per line, . for the whole project)"
+                          name={`Files for task ${index + 1}`}
+                          placeholder="src/feature"
+                          values={task.files}
+                          className={`${field} font-mono`}
+                          onChange={(files) => change(task.id, { files })}
+                        />
                       </>
                     ) : (
-                      <p className="whitespace-pre-wrap text-[12px] leading-5 text-content/60">
-                        {task.prompt}
-                      </p>
+                      <TaskFacts
+                        task={live ?? task}
+                        live={live}
+                        waitingFor={
+                          live && run
+                            ? orchestrator.waitingFor(run, live)
+                            : undefined
+                        }
+                      />
                     )}
                     {!!task.dependsOn.length && (
                       <p>
@@ -677,11 +919,67 @@ export function OrchestrationPreview({
                         {task.dependsOn
                           .map(
                             (id) =>
-                              proposal.tasks.find((entry) => entry.id === id)
-                                ?.title ?? id,
+                              rows.find(
+                                (entry) =>
+                                  entry.task.id === id || entry.live?.id === id,
+                              )?.task.title ?? id,
                           )
                           .join(", ")}
                       </p>
+                    )}
+                    {editable && proposal.tasks.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${task.title}`}
+                        onClick={() => {
+                          setError(undefined);
+                          actions?.update(proposal.leadId, block.id, {
+                            ...proposal,
+                            tasks: withoutProposedTask(proposal.tasks, task.id),
+                          });
+                        }}
+                        className="-ml-1.5 rounded-md px-1.5 py-1 text-[11px] text-content-muted hover:bg-content/8 hover:text-state-danger"
+                      >
+                        Remove task
+                      </button>
+                    )}
+                    {live && run && (
+                      <div className="-ml-2.5 flex flex-wrap items-center gap-1">
+                        {(live.activeDispatchId || live.lastDispatchId) &&
+                          actions?.openAgents && (
+                            <button
+                              type="button"
+                              className={secondary}
+                              onClick={() =>
+                                actions.openAgents?.([
+                                  {
+                                    sessionId: live.sessionId,
+                                    leadId: run.leadId,
+                                    title: live.title,
+                                    harness: live.harness,
+                                  },
+                                ])
+                              }
+                            >
+                              Open agent
+                            </button>
+                          )}
+                        {run.status === "active" &&
+                          ["queued", "running"].includes(live.status) && (
+                            <button
+                              type="button"
+                              className={secondary}
+                              disabled={pending}
+                              onClick={() =>
+                                void perform(() =>
+                                  orchestrator.cancelTask(run.leadId, live.id),
+                                )
+                              }
+                            >
+                              Cancel task
+                            </button>
+                          )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -690,12 +988,12 @@ export function OrchestrationPreview({
           })}
         </ul>
       )}
-      {proposal.tasks.length > 3 && (
+      {rows.length > VISIBLE_TASKS && (
         <button
           type="button"
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
-          className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content/45 hover:bg-content/5 hover:text-content/70"
+          className="flex h-8 w-full items-center gap-1.5 border-t border-stroke px-3 text-left text-[11px] text-content-muted hover:bg-content/5 hover:text-content"
         >
           {showAll ? (
             <ChevronDown className="size-3.5" />
@@ -704,8 +1002,13 @@ export function OrchestrationPreview({
           )}
           {showAll
             ? "Show fewer tasks"
-            : `Show ${proposal.tasks.length - 3} more ${proposal.tasks.length === 4 ? "task" : "tasks"}`}
+            : `Show ${rows.length - VISIBLE_TASKS + 1} more tasks`}
         </button>
+      )}
+      {run?.status === "paused" && run.error && (
+        <p className="px-3 py-2 text-[12px] leading-5 text-state-waiting-fg">
+          {run.error}
+        </p>
       )}
       {(error || proposal.error) && (
         <p role="alert" className="px-3 py-2 text-[12px] text-state-danger">
@@ -755,14 +1058,24 @@ export function OrchestrationPreview({
             <WorkerHelp />
           </div>
           <span>
-            {run?.status ??
-              (proposal.status === "approved"
-                ? "Approved"
-                : proposal.status === "ready"
-                  ? "Awaiting confirmation"
-                  : "")}{" "}
-            · Shared project folder
+            {run
+              ? RUN_LABEL[run.status]
+              : superseded
+                ? "Replaced by a newer plan"
+                : proposal.status === "approved"
+                  ? "Started"
+                  : proposal.status === "ready"
+                    ? "Nothing runs until you confirm"
+                    : ""}
           </span>
+          {editable && actions?.revise && (
+            <RevisePlan
+              busy={!editable}
+              onSend={(feedback) =>
+                actions.revise!(proposal.leadId, block.id, feedback)
+              }
+            />
+          )}
         </div>
       )}
     </div>

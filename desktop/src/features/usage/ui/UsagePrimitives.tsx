@@ -37,35 +37,48 @@ export function SourceBadge({
 
 export function UsageCard({
   title,
+  description,
   badge,
   action,
   children,
   className = "",
   flush = false,
+  bare = false,
+  bodyClassName = "",
 }: {
   title: string;
+  description?: ReactNode;
   badge?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
   flush?: boolean;
+  bare?: boolean;
+  bodyClassName?: string;
 }) {
   return (
     <section
-      className={`min-w-0 overflow-hidden rounded-xl border border-content/10 bg-content/3 ${className}`}
+      className={`min-w-0 ${bare ? "" : "usage-card overflow-hidden rounded-2xl border border-content/10 bg-content/3"} ${className}`}
     >
-      <div className="flex min-h-11 flex-wrap items-center gap-2 border-b border-content/10 px-4 py-2.5">
-        <h2 className="min-w-0 text-[13px] font-semibold text-content">
-          {title}
-        </h2>
-        {badge}
+      <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-5 pb-1 pt-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="min-w-0 text-[14px] font-semibold tracking-tight text-content">
+              {title}
+            </h2>
+            {badge}
+          </div>
+          {description ? (
+            <p className="mt-0.5 text-[12px] text-content-muted">{description}</p>
+          ) : null}
+        </div>
         {action ? (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {action}
           </div>
         ) : null}
       </div>
-      <div className={flush ? "" : "p-4"}>{children}</div>
+      <div className={[flush ? "" : "px-5 pb-5 pt-3", bodyClassName].filter(Boolean).join(" ")}>{children}</div>
     </section>
   );
 }
@@ -95,7 +108,7 @@ export function StatTile({
     return (
       <div
         aria-busy="true"
-        className="min-w-0 rounded-xl border border-content/10 bg-content/3 px-4 py-2.5"
+        className="usage-card min-w-0 rounded-xl border border-content/10 bg-content/3 px-4 py-3.5"
       >
         <div className="h-3 w-16 animate-pulse rounded bg-content/10 motion-reduce:animate-none" />
         <div className="mt-2 h-5 w-24 animate-pulse rounded bg-content/10 motion-reduce:animate-none" />
@@ -118,20 +131,20 @@ export function StatTile({
             }
           : undefined
       }
-      className={`min-w-0 rounded-xl border border-content/10 bg-content/3 px-4 py-2.5 transition-colors ${
+      className={`usage-card min-w-0 rounded-xl border border-content/10 bg-content/3 px-4 py-3.5 transition-colors ${
         onClick
           ? "cursor-pointer hover:border-content/25 hover:bg-content/6 focus-visible:outline-2 focus-visible:outline-ring"
           : ""
       }`}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <div className="min-w-0 text-[10px] font-medium uppercase tracking-wide text-content/60 sm:flex-1 sm:truncate">
+        <div className="min-w-0 text-[12px] font-medium text-content-muted sm:flex-1 sm:truncate">
           {label}
         </div>
         {badge}
       </div>
       <div className="mt-1 flex items-end justify-between gap-2">
-        <div className="min-w-0 truncate font-mono text-[22px] font-semibold leading-6 tabular-nums text-content/90">
+        <div className="min-w-0 truncate text-[24px] font-semibold leading-7 tracking-tight text-content">
           {value}
         </div>
         {sparkline ? (
@@ -142,7 +155,7 @@ export function StatTile({
         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           {delta}
           {detail ? (
-            <div className="min-w-0 truncate text-[10px] text-content-muted">
+            <div className="min-w-0 text-[11px] leading-snug text-content-muted">
               {detail}
             </div>
           ) : null}
@@ -191,7 +204,7 @@ export function DeltaChip({
     if (value !== 0) {
       if (isGood) {
         colorClass =
-          "text-[var(--color-diff-add-fg,#34d399)] bg-[var(--color-diff-add-bg,rgba(52,211,153,0.1))] px-1 py-0.5 rounded";
+          "usage-good px-1.5 py-0.5 rounded-full";
       } else if (isBad) {
         colorClass =
           "text-[var(--color-danger-fg,#f87171)] bg-[var(--color-diff-del-bg,rgba(248,113,113,0.1))] px-1 py-0.5 rounded";
@@ -276,14 +289,14 @@ export function ChartTooltip({
 }: {
   title?: ReactNode;
   delta?: ReactNode;
-  rows: { label: string; value: string; swatch?: string }[];
+  rows: { label: string; value: string; swatch?: string; color?: string }[];
   note?: ReactNode;
 }) {
   return (
-    <div className="pointer-events-none rounded-lg border border-stroke bg-background-base px-2.5 py-2 text-[12px] shadow-md">
+    <div className="pointer-events-none rounded-lg border border-stroke bg-background-base px-3 py-2.5 text-[12px] shadow-md">
       {title || delta ? (
         <div className="mb-1 flex items-baseline justify-between gap-3">
-          <span className="text-content/60">{title}</span>
+          <span className="font-medium text-content">{title}</span>
           {delta}
         </div>
       ) : null}
@@ -294,9 +307,10 @@ export function ChartTooltip({
             className="flex items-baseline justify-between gap-4"
           >
             <span className="flex items-center gap-1.5 text-content-muted">
-              {row.swatch ? (
+              {row.swatch || row.color ? (
                 <span
-                  className={`size-2 shrink-0 rounded-[2px] ${row.swatch}`}
+                  className={`size-2 shrink-0 rounded-[3px] ${row.swatch ?? ""}`}
+                  style={row.color ? { background: row.color } : undefined}
                   aria-hidden
                 />
               ) : null}

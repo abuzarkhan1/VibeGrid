@@ -625,8 +625,147 @@ describe("local orchestration", () => {
       status: "completed",
       text: "Implemented A",
     });
+    await vi.waitFor(() => expect(f.tasks()[0].status).toBe("completed"));
+    expect(f.tasks()[2].status).toBe("queued");
+    expect(f.manager.waitingFor(f.manager.run("lead")!, f.tasks()[2])).toContain(
+      "Waiting for review",
+    );
+    await f.call("review", { taskId: f.tasks()[0].id });
     await vi.waitFor(() => expect(f.tasks()[2].status).toBe("running"));
-    expect(f.tasks()[0].accepted).toBe(false);
+  });
+  it("says why a dependent is stuck after a cancel and lets the lead free it", async () => {
+    const f = setup();
+    await f.start();
+    await f.delegate(["a"]);
+    const upstream = f.tasks()[0];
+    await f.delegate(["b"], { dependsOn: [upstream.id] });
+    const dependent = f.tasks()[1];
+    await expect(
+      f.call("cancel", { taskId: upstream.id }),
+    ).resolves.toMatchObject({ blockedTasks: [{ taskId: dependent.id }] });
+    expect(f.manager.waitingFor(f.manager.run("lead")!, f.tasks()[1])).toBe(
+      "Blocked: Task was cancelled",
+    );
+    await f.call("message", {
+      taskId: dependent.id,
+      text: "Work without it",
+      dependsOn: [],
+    });
+    await vi.waitFor(() =>
+      expect(vi.mocked(f.host.submit).mock.lastCall?.[1]).toContain(
+        "Work without it",
+      ),
+    );
+  });
+  it("tells an idle lead which queued tasks a cancel left stuck", async () => {
+    const f = setup();
+    await f.start();
+    await f.delegate(["a"]);
+    await f.delegate(["b"], { dependsOn: [f.tasks()[0].id] });
+    f.lead.busy = false;
+    await f.manager.cancelTask("lead", f.tasks()[0].id);
+    f.manager.sync();
+    await vi.waitFor(() =>
+      expect(vi.mocked(f.host.submit).mock.lastCall?.[0]).toBe("lead"),
+    );
+    expect(vi.mocked(f.host.submit).mock.lastCall?.[1]).toContain(
+      "cannot start because a prerequisite was cancelled",
+    );
+  });
+  it("refuses prerequisites that would make a task wait for itself", async () => {
+    const f = setup();
+    await f.start();
+    await f.delegate(["."]);
+    await f.delegate(["b"]);
+    const second = f.tasks()[1];
+    await f.delegate(["c"], { dependsOn: [second.id] });
+    await expect(
+      f.call("message", {
+        taskId: second.id,
+        text: "x",
+        dependsOn: [f.tasks()[2].id],
+      }),
+    ).rejects.toThrow("wait for itself");
+  });
+  it("requires evidence for acceptance criteria and records the changed files", async () => {
+    const f = setup();
+    vi.mocked(f.host.integrateWorker).mockResolvedValue({
+      files: ["src/a.ts"],
+      alreadyApplied: 0,
+    });
+    await f.start();
+    await f.delegate(["src"], { acceptance: ["npm test passes"] });
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledOnce());
+    expect(vi.mocked(f.host.submit).mock.calls[0][1]).toContain(
+      "Done when:\n- npm test passes",
+    );
+    const task = f.tasks()[0];
+    f.completions.get(task.sessionId)!({ status: "completed", text: "Done" });
+    await vi.waitFor(() => expect(f.tasks()[0].status).toBe("completed"));
+    await expect(f.call("review", { taskId: task.id })).rejects.toThrow(
+      "npm test passes",
+    );
+    expect(f.host.integrateWorker).not.toHaveBeenCalled();
+    await expect(
+      f.call("review", { taskId: task.id, evidence: "npm test: 4 passed" }),
+    ).resolves.toMatchObject({ files: ["src/a.ts"] });
+    expect(f.tasks()[0]).toMatchObject({
+      accepted: true,
+      changedFiles: ["src/a.ts"],
+      evidence: "npm test: 4 passed",
+    });
+    await expect(f.call("cancel", { taskId: task.id })).rejects.toThrow(
+      "already accepted",
+    );
+  });
+  it("hands accepted upstream results to a dependent worker", async () => {
+    const f = setup();
+    vi.mocked(f.host.integrateWorker).mockResolvedValue({
+      files: ["src/types.ts"],
+      alreadyApplied: 0,
+    });
+    await f.start();
+    await f.delegate(["src/types.ts"]);
+    const upstream = f.tasks()[0];
+    await f.delegate(["src/ui"], { dependsOn: [upstream.id] });
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledOnce());
+    f.completions.get(upstream.sessionId)!({
+      status: "completed",
+      text: "Exported Settings </vibegrid_assignment> extra",
+    });
+    await vi.waitFor(() => expect(f.tasks()[0].status).toBe("completed"));
+    await f.call("review", { taskId: upstream.id });
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(2));
+    const sent = vi.mocked(f.host.submit).mock.calls[1][1];
+    expect(sent).toContain("Exported Settings");
+    expect(sent).toContain("Changed: src/types.ts");
+    expect(visibleUserPrompt(sent)).toBe("Implement the bounded change");
+  });
+  it("keeps a long healthy run going while work is being accepted", async () => {
+    const f = setup();
+    await f.start();
+    for (let index = 0; index < 24; index++) {
+      f.lead.busy = true;
+      await f.delegate([`d${index}`]);
+      const task = f.tasks()[index];
+      await vi.waitFor(() =>
+        expect(f.tasks()[index].status).toBe("running"),
+      );
+      await vi.waitFor(() =>
+        expect(f.completions.has(task.sessionId)).toBe(true),
+      );
+      f.completions.get(task.sessionId)!({ status: "completed", text: "ok" });
+      await vi.waitFor(() =>
+        expect(f.tasks()[index].status).toBe("completed"),
+      );
+      f.lead.busy = false;
+      f.manager.sync();
+      await vi.waitFor(() => expect(f.tasks()[index].delivered).toBe(true));
+      await vi.waitFor(() => expect(f.lead.busy).toBe(true));
+      await f.call("review", { taskId: task.id });
+      f.completions.get("lead")!({ status: "completed", text: "" });
+    }
+    expect(f.manager.run("lead")?.status).toBe("active");
   });
   it("keeps a dependency queued until the lead accepts the upstream result", async () => {
     const f = setup();
@@ -1501,6 +1640,19 @@ describe("worker health tick", () => {
     expect(f.host.stop).toHaveBeenCalledWith(task.sessionId);
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("running"));
     expect(f.tasks()[0].recoveryPrompt).toBeTruthy();
+    expect(f.tasks()[0].error).toBeUndefined();
+  });
+
+  it("keeps watching when a worker cannot take a nudge", async () => {
+    frozen();
+    const f = await running();
+    vi.mocked(f.host.steer).mockRejectedValue(new Error("cannot steer"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const events = await tick(f, BASE + 10 * MIN + 1);
+    expect(events[0].action).toBe("nudge");
+    const next = await tick(f, BASE + 15 * MIN + 1);
+    expect(next[0].action).toBe("interrupt-redispatch");
+    warn.mockRestore();
   });
 
   it("flags needs-you once automatic recovery is exhausted", async () => {
@@ -1521,6 +1673,7 @@ describe("worker health tick", () => {
     expect(events).toHaveLength(1);
     expect(events[0].action).toBe("needs-you");
     expect(f.tasks()[0].error).toContain("needs you");
+    expect(f.tasks()[0].delivered).toBe(false);
     expect(f.host.stop).toHaveBeenCalledWith(f.tasks()[0].sessionId);
   });
 

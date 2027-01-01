@@ -111,7 +111,7 @@ export function ContextMeter({
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}
-        className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-content/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 aria-expanded:bg-content/8"
+        className="grid size-7 shrink-0 place-items-center rounded-full transition-colors hover:bg-content/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 aria-expanded:bg-content/8"
       >
         <MeterRing ratio={ratio ?? 0} />
       </button>

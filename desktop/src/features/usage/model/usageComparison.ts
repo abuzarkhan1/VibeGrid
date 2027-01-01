@@ -128,6 +128,25 @@ export function providerShare(
   return share;
 }
 
+const PROVIDER_COLORS = 5;
+
+export function providerColors(
+  rows: { provider: string; tokens: number }[],
+): (provider: string) => string {
+  const ranked = [...rows]
+    .filter((row) => row.tokens > 0)
+    .sort(
+      (left, right) =>
+        right.tokens - left.tokens || left.provider.localeCompare(right.provider),
+    )
+    .slice(0, PROVIDER_COLORS)
+    .map((row) => row.provider);
+  return (provider) => {
+    const index = ranked.indexOf(provider);
+    return index < 0 ? "var(--usage-other)" : `var(--usage-${index + 1})`;
+  };
+}
+
 export type SparkMetric = "total" | "turns" | "cacheHit";
 
 export function sparklineSeries(

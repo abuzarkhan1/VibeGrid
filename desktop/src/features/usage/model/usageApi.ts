@@ -16,6 +16,7 @@ export type UsageTotals = {
   total: number;
   usageNotReported: number;
   reportedCost: number;
+  credits?: number;
 };
 
 export type HeatmapCell = {
@@ -36,6 +37,8 @@ export type BreakdownRow = {
   modelId?: string;
   totals: UsageTotals;
   durationMs?: number;
+  timedTurns?: number;
+  timedOutput?: number;
 };
 
 export type TopRow = {

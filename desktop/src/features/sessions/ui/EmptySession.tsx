@@ -1,14 +1,7 @@
 import { useSignatureDesign } from "../../themes/signature/effects";
-import { Popover } from "../../../shared/ui/Popover";
 import {
   FolderOpen,
-  Sparkles,
   ChevronDown,
-  Code,
-  FileDiff,
-  FolderTree,
-  ListBullet,
-  PenLine,
 } from "../../../shared/ui/icons";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { basename } from "../../../platform/tauri/fs";
@@ -34,52 +27,10 @@ import {
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { LandingWinterAtmosphere } from "./ComposerFrostEffect";
 
-const projectActions = [
-  {
-    icon: FolderTree,
-    label: "Explore codebase",
-    prompt:
-      "Map this project's structure and show me where to start reading the code.",
-  },
-  {
-    icon: FileDiff,
-    label: "Review changes",
-    prompt:
-      "Review my local changes for bugs and missing tests. Include file references.",
-  },
-  {
-    icon: ListBullet,
-    label: "Plan a feature",
-    prompt:
-      "Help me plan a feature for this project. Ask about the requirements before proposing changes.",
-  },
-];
-
-const generalActions = [
-  {
-    icon: ListBullet,
-    label: "Make a plan",
-    prompt:
-      "Help me turn my idea into a practical step-by-step plan. Ask me about the goal first.",
-  },
-  {
-    icon: Code,
-    label: "Explain code",
-    prompt: "Explain the following code with a small example:",
-  },
-  {
-    icon: PenLine,
-    label: "Draft a spec",
-    prompt:
-      "Help me write a concise product spec. Start by asking what problem I want to solve.",
-  },
-];
-
 type Props = {
   visible?: boolean;
   onOpenProject?: () => void;
   onGeneralChat?: () => void;
-  onInsertPrompt?: (prompt: string) => void;
   cwd: string;
   composer?: ReactNode;
   recents?: RecentProject[];
@@ -91,14 +42,11 @@ export function EmptySession({
   visible = true,
   onOpenProject,
   onGeneralChat,
-  onInsertPrompt,
   composer,
   recents,
   onSelectProject,
 }: Props) {
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const suggestionsRef = useRef<HTMLButtonElement>(null);
   const projectButtonRef = useRef<HTMLButtonElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const getProjectLabel = () =>
@@ -181,61 +129,6 @@ export function EmptySession({
               ) : null}
             </div>
           </div>
-          {onInsertPrompt ? (
-            <div className="landing-suggestions pointer-events-auto">
-              <button
-                ref={suggestionsRef}
-                aria-label="Suggestions"
-                className="chat-landing-project"
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={suggestionsOpen}
-                onClick={() => setSuggestionsOpen((open) => !open)}
-              >
-                <Sparkles aria-hidden className="size-3.5" />
-              </button>
-              {suggestionsOpen ? (
-                <Popover
-                  anchor={suggestionsRef}
-                  side="top"
-                  align="start"
-                  width={260}
-                  autoFocus
-                  role="menu"
-                  aria-label="Suggested prompts"
-                  className="p-1"
-                  onDismiss={(reason) => {
-                    setSuggestionsOpen(false);
-                    if (reason === "escape") suggestionsRef.current?.focus();
-                  }}
-                >
-                  {(project ? projectActions : generalActions).map(
-                    ({ icon: Icon, label, prompt }) => (
-                      <button
-                        type="button"
-                        key={label}
-                        role="menuitem"
-                        className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-3 text-ui text-content hover:bg-selection focus-visible:bg-selection"
-                        title={prompt}
-                        onClick={() => {
-                          setSuggestionsOpen(false);
-                          onInsertPrompt(prompt);
-                        }}
-                      >
-                        <Icon
-                          aria-hidden
-                          className="size-4 shrink-0 text-content-muted"
-                          strokeWidth={1.75}
-                        />
-                        {label}
-                      </button>
-                    ),
-                  )}
-                </Popover>
-              ) : null}
-            </div>
-          ) : null}
-
           <div className="pointer-events-auto w-full shrink-0 px-1.5">
             {composer}
           </div>

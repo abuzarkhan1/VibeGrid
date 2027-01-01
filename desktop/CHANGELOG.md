@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### VibeGrid Signature
+
+- VibeGrid Signature is now the default look for new installs and for anyone who never picked a theme. A theme, accent color or wallpaper you already chose stays as it is.
+- Signature dark is now plain near-black with neutral greys. The colored glows are gone.
+- Settings → Appearance shows Signature and Classic as large preview cards, and the new theme opens out from where you click.
+
+### Agents
+
+- WorkBuddy Code by Tencent is a new agent. Install its CLI, enter /login in it once to sign in, and pick it in the model menu. The WorkBuddy desktop app has a separate sign-in.
+- WorkBuddy Code shows the credits each reply and chat used. The Quota tab in Usage & Analytics adds up what you spent from VibeGrid this month, and links to WorkBuddy's website for your remaining balance.
+- When WorkBuddy credits run out, the chat says so and offers a Check balance button.
+- MiniMax, Step Code and Alysis now show their real logos.
+- The cost OpenCode reports for a reply is now saved with the chat, so it counts in Usage & Analytics.
+
 ## [0.20.0] - 2026-12-31
 
 ### Agents

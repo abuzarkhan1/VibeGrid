@@ -14,6 +14,7 @@ impl Kind {
                 | Self::Omp
                 | Self::Hermes
                 | Self::OpenCode
+                | Self::Codebuddy
         )
     }
 }
@@ -104,6 +105,23 @@ impl Protocol {
                 self.text_key = None;
                 return Ok(vec![Event::FollowUp(message)]);
             }
+            Kind::Codebuddy => {
+                let refusal = if message.attachments.is_empty() {
+                    super::codebuddy::prompt_refusal(&request.prompt)
+                } else {
+                    Some("WorkBuddy Code takes attachments only at the start of a turn.".into())
+                };
+                if let Some(error) = refusal {
+                    return Ok(vec![Event::FollowUpFailed {
+                        id: message.id,
+                        error,
+                    }]);
+                }
+                write_json(
+                    stdin,
+                    json!({"jsonrpc":"2.0","id":wire,"method":"session/steer","params":{"sessionId":self.acp_active_session(),"contentBlocks":[{"type":"text","text":request.prompt}]}}),
+                )?;
+            }
             Kind::Hermes | Kind::OpenCode => write_json(
                 stdin,
                 json!({"jsonrpc":"2.0","id":wire,"method":"session/prompt","params":{"sessionId":self.acp_active_session(),"prompt":request.acp_content()?}}),
@@ -137,6 +155,12 @@ impl Protocol {
                 id: message.id,
                 error: error.into(),
             }])
+        } else if self.request.kind == Kind::Codebuddy && value["result"]["steered"] != true {
+            Some(vec![Event::FollowUpFailed {
+                id: message.id,
+                error: "The turn ended before the follow-up arrived. Resume the queue to retry."
+                    .into(),
+            }])
         } else {
             self.text_key = None;
             Some(vec![Event::FollowUp(message)])
@@ -148,7 +172,7 @@ impl Protocol {
         let timeout = match self.request.kind {
             Kind::Pi | Kind::Omp => Duration::from_secs(15),
             Kind::Hermes => Duration::from_secs(20),
-            Kind::OpenCode => Duration::from_secs(30),
+            Kind::OpenCode | Kind::Codebuddy => Duration::from_secs(30),
             _ => return Vec::new(),
         };
         let expired: Vec<_> = self

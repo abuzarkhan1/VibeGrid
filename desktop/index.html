@@ -31,6 +31,21 @@
             var o = Math.max(0.15, Math.min(1, Number(opacity) || 0.85));
             root.style.setProperty("--sidebar-opacity", String(o));
           }
+          var chosen = [
+            "vibegrid.colorScheme",
+            "vibegrid.activeTheme",
+            "vibegrid.accentColor",
+            "vibegrid.themeHue",
+            "vibegrid.glassBackgroundPath",
+            "vibegrid.chatBackgroundPath",
+            "vibegrid:crew-applied-palette-cache:v1",
+          ].some(function (name) {
+            return localStorage.getItem(name) !== null;
+          });
+          if (!chosen) {
+            localStorage.setItem("vibegrid.activeTheme", "signature");
+            localStorage.setItem("vibegrid.colorScheme", "system");
+          }
           var scheme = localStorage.getItem("vibegrid.colorScheme");
           var resolvedMode = null;
           if (scheme !== "light" && scheme !== "dark" && scheme !== "system") {
@@ -107,6 +122,14 @@
       html.theme-glass,
       html.theme-glass body {
         background: #101212;
+      }
+
+      html[data-design="signature"] {
+        --color-background-base: #0e0e0e;
+      }
+
+      html.theme-light[data-design="signature"] {
+        --color-background-base: #ffffff;
       }
 
       html,

@@ -86,7 +86,7 @@ describe("TopModelsCard", () => {
     const priced = bars.find(
       (bar) => bar.dataset.modelBarFill === "claude-opus-4-5",
     );
-    expect(priced?.className).toContain("bg-accent/60");
+    expect(priced?.className).toContain("bg-usage-accent");
   });
 
   it("keeps exactly one cost disclaimer with the coverage popover open", async () => {

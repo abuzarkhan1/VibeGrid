@@ -1,0 +1,18 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: lostAck
+- tapOn:
+    id: "Home.session.fixture"
+- tapOn:
+    id: "Thread.composer"
+- inputText: "Review cart totals"
+- tapOn:
+    id: "Thread.send"
+- assertVisible: "Checking delivery"
+- extendedWaitUntil:
+    visible: "Sent"
+    timeout: 10000
+- assertVisible: "Desktop calls 1"

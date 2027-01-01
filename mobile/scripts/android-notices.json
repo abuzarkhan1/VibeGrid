@@ -1,0 +1,7 @@
+[
+  { "name": "AndroidX libraries (Activity, Biometric, Camera, Core, ExifInterface, Lifecycle, Window)", "version": "", "license": "Apache-2.0", "file": "Apache-2.0.txt" },
+  { "name": "Kotlin standard library and coroutines", "version": "", "license": "Apache-2.0", "file": "Apache-2.0.txt" },
+  { "name": "OkHttp", "version": "", "license": "Apache-2.0", "file": "Apache-2.0.txt" },
+  { "name": "ZXing core", "version": "", "license": "Apache-2.0", "file": "Apache-2.0.txt" },
+  { "name": "Interface layout and styles (T3 Tools Inc.)", "version": "", "license": "MIT", "file": "T3-Tools-MIT.txt" }
+]

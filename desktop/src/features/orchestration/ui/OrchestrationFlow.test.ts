@@ -39,6 +39,8 @@ vi.mock("../model/orchestration", async (importOriginal) => ({
     snapshot: () => emptyRuns,
     hydrate: async () => {},
     waitingFor: () => undefined,
+    pendingInput: () => undefined,
+    stopForSession: vi.fn(async () => {}),
     resumeBlocker: vi.fn(() => undefined),
     resumeLeadBusy: vi.fn(() => false),
     start: vi.fn(async () => {}),
@@ -320,7 +322,7 @@ describe("orchestration composer and card", () => {
       container.querySelector("[data-orchestration-review]"),
     ).not.toBeNull();
     expect(container.textContent).not.toContain("Readable plan");
-    expect(container.textContent).not.toContain("Split UI and persistence");
+    expect(container.textContent).toContain("Split UI and persistence");
     expect(confirm).not.toHaveBeenCalled();
     await click(
       document.querySelector('[aria-label="Model for Settings UI"]')!,
@@ -440,6 +442,184 @@ describe("orchestration composer and card", () => {
     );
     expect(container.querySelector("[data-orchestration-review]")).toBeNull();
     expect(container.textContent).not.toContain("Confirm & start");
+  });
+  it("edits scope, criteria and the task list, and asks for a revision", async () => {
+    const choices = [
+      { harness: "codex" as const, model: "codex:one", name: "Worker One" },
+    ];
+    const task = {
+      id: "api",
+      title: "API",
+      prompt: "Build it",
+      harness: "codex" as const,
+      model: "codex:one",
+      files: ["src/api"],
+      dependsOn: [] as string[],
+    };
+    let current: OrchestrationProposal = {
+      version: 1,
+      leadId: "lead",
+      cwd: "/repo",
+      request: "Build",
+      author: choices[0],
+      settings: { choices, maxWorkers: 2 },
+      status: "ready",
+      title: "Settings",
+      summary: "API first, then UI",
+      tasks: [
+        task,
+        { ...task, id: "ui", title: "UI", files: ["src/ui"], dependsOn: ["api"] },
+        { ...task, id: "check", title: "Check", files: ["."], dependsOn: ["ui"] },
+      ],
+    };
+    const revise = vi.fn(() => true);
+    function Card() {
+      const [proposal, setProposal] = useState(current);
+      current = proposal;
+      return createElement(
+        OrchestrationActions.Provider,
+        {
+          value: {
+            update: (_id, _block, edited) => setProposal(edited),
+            confirm: async () => {},
+            retry: () => {},
+            revise,
+            open: () => {},
+          },
+        },
+        createElement(AgentTranscript, {
+          blocks: [
+            { id: "old", role: "plan", text: "", orchestration: { ...proposal, title: "Old plan" } },
+            { id: "card", role: "plan", text: "", orchestration: proposal },
+          ],
+        }),
+      );
+    }
+    await act(async () => root.render(createElement(Card)));
+    expect(container.textContent).toContain("Replaced by a newer plan");
+    expect(
+      [...document.querySelectorAll("button")].filter((entry) =>
+        entry.textContent?.includes("Confirm & start"),
+      ),
+    ).toHaveLength(1);
+    const card = [...container.querySelectorAll("[data-orchestration-review]")].at(-1)!;
+    expect(card.textContent).toContain("Step 3");
+    await click(card.querySelector('[aria-label="Details for UI"]')!);
+    await input(
+      card.querySelector('[aria-label="Done when for task 2"]')!,
+      "The form saves\n\nTab order works ",
+    );
+    await input(
+      card.querySelector('[aria-label="Files for task 2"]')!,
+      "src/ui\nsrc/forms",
+    );
+    expect(current.tasks[1]).toMatchObject({
+      acceptance: ["The form saves", "Tab order works"],
+      files: ["src/ui", "src/forms"],
+    });
+    await click(card.querySelector('[aria-label="Remove UI"]')!);
+    expect(current.tasks.map((entry) => [entry.id, entry.dependsOn])).toEqual([
+      ["api", []],
+      ["check", ["api"]],
+    ]);
+    await click(button("Ask for changes"));
+    const feedback = card.querySelector(
+      '[aria-label="What should change in this plan"]',
+    )! as HTMLTextAreaElement;
+    await input(feedback, "Skip the API");
+    await press(feedback, "Enter");
+    expect(revise).toHaveBeenCalledWith("lead", "card", "Skip the API");
+  });
+  it("follows a live run on the card and stops it only after a second click", async () => {
+    const live: OrchestrationTask = {
+      id: "run-api",
+      assignmentId: "api",
+      sessionId: "worker-a",
+      title: "API",
+      harness: "codex",
+      model: "codex:one",
+      prompt: "Build it",
+      files: ["src/api"],
+      scopes: [],
+      dependsOn: [],
+      status: "completed",
+      accepted: true,
+      delivered: true,
+      result: "",
+      changedFiles: ["src/api/save.ts"],
+      evidence: "npm test: 4 passed",
+      lastDispatchId: "d1",
+    };
+    emptyRuns.push({
+      version: 2,
+      leadId: "lead",
+      cwd: "/repo",
+      status: "active",
+      allowedHarnesses: ["codex"],
+      proposalId: "card",
+      maxWorkers: 2,
+      cli: "vibegrid",
+      tasks: [
+        live,
+        { ...live, id: "extra", assignmentId: undefined, sessionId: "worker-b", title: "Fix types", accepted: false, evidence: undefined, changedFiles: undefined },
+      ],
+      dispatches: [
+        {
+          id: "d1",
+          taskId: "run-api",
+          sessionId: "worker-a",
+          workspace: { id: "w", projectCwd: "/repo", checkoutCwd: "/w", kind: "worktree" },
+          state: "completed",
+          stage: "cleaned",
+          startedAt: 1_000,
+          updatedAt: 900_000,
+          settledAt: 66_000,
+        },
+      ],
+      continuations: 0,
+      requests: {},
+    });
+    await act(async () =>
+      root.render(
+        createElement(
+          OrchestrationActions.Provider,
+          { value: { update: () => {}, confirm: async () => {}, retry: () => {}, open: () => {} } },
+          createElement(AgentTranscript, {
+            blocks: [
+              {
+                id: "card",
+                role: "plan",
+                text: "",
+                orchestration: {
+                  version: 1,
+                  leadId: "lead",
+                  cwd: "/repo",
+                  request: "Build",
+                  author: { harness: "codex", model: "codex:one", name: "Lead" },
+                  settings: { choices: [], maxWorkers: 2 },
+                  status: "approved",
+                  title: "Settings",
+                  summary: "",
+                  tasks: [
+                    { id: "api", title: "API", prompt: "Build it", harness: "codex", model: "codex:one", files: ["src/api"], dependsOn: [] },
+                  ],
+                },
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    expect(container.textContent).toContain("1 of 2 accepted · 1 in review");
+    expect(container.textContent).toContain("1m 5s");
+    expect(container.textContent).toContain("Added by the lead");
+    await click(container.querySelector('[aria-label="Details for API"]')!);
+    expect(container.textContent).toContain("npm test: 4 passed");
+    expect(container.textContent).toContain("src/api/save.ts");
+    await click(button("Stop run"));
+    expect(orchestrator.stopForSession).not.toHaveBeenCalled();
+    await click(button("Stop all agents?"));
+    expect(orchestrator.stopForSession).toHaveBeenCalledWith("lead");
   });
   it("opens worker panes from View agents instead of the sidebar", async () => {
     const open = vi.fn();

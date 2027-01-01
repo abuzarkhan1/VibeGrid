@@ -1,3 +1,4 @@
+import { CrewSegmented } from "./CrewKit";
 import { useEffect, useState } from "react";
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import "../styles/teammates.css";
@@ -100,20 +101,12 @@ export function CrewLibraryView({
           >
             Prune old
           </button>
-          <button
-            type="button"
-            className={`tm-btn tm-btn--sm ${layout === "mosaic" ? "tm-btn--primary" : "tm-btn--ghost"}`}
-            onClick={() => setLayout("mosaic")}
-          >
-            Mosaic
-          </button>
-          <button
-            type="button"
-            className={`tm-btn tm-btn--sm ${layout === "list" ? "tm-btn--primary" : "tm-btn--ghost"}`}
-            onClick={() => setLayout("list")}
-          >
-            List
-          </button>
+          <CrewSegmented
+            label="Library layout"
+            value={layout === "mosaic" ? "Mosaic" : "List"}
+            options={["Mosaic", "List"]}
+            onChange={(next) => setLayout(next === "Mosaic" ? "mosaic" : "list")}
+          />
         </div>
       </div>
 

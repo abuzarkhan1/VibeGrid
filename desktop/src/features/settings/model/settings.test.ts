@@ -647,8 +647,10 @@ describe("settings navigation", () => {
       "Workspace",
     ]);
     expect(groups.flatMap((group) => group.sections.map((s) => s.id))).toEqual([
+      "profile",
       "general",
       "connections",
+      "mobile",
       "appearance",
       "keybindings",
       "chat",

@@ -39,7 +39,7 @@ vi.mock("../../features/projects/model/relocateProject", () => ({
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
   useProjectDiffStats: vi.fn(() => null),
 }));
-vi.mock("./SidebarUpdate", () => ({ SidebarUpdateFooter: () => null, UpdateRailProgress: () => null }));
+vi.mock("./SidebarUpdate", () => ({ SidebarUpdateFooter: () => null, UpdateRailButton: () => null }));
 vi.mock("../../features/source-control/hooks/useProjectBranches", () => ({
   useProjectBranches: vi.fn(() => ({
     current: "main",

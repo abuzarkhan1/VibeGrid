@@ -455,6 +455,27 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
           confirmingOrchestration.current.delete(leadId);
         }
       },
+      revise: (leadId: string, blockId: string, feedback: string) => {
+        const session = sessionsRef.current.find(
+          (entry) => entry.id === leadId,
+        );
+        const proposal = session?.blocks.find(
+          (block) => block.id === blockId,
+        )?.orchestration;
+        if (
+          !session ||
+          session.busy ||
+          proposal?.status !== "ready" ||
+          confirmingOrchestration.current.has(leadId)
+        )
+          return false;
+        return (
+          onSubmit(leadId, feedback, [], {
+            intent: "orchestrate",
+            orchestrationRevision: proposal,
+          }) !== false
+        );
+      },
       retry: (leadId: string, blockId: string) => {
         const session = sessionsRef.current.find(
           (entry) => entry.id === leadId,

@@ -12,12 +12,14 @@ import {
   BellOff,
   Bot,
   CheckCheck,
+  ChevronRight,
   ListBullet,
   ListFilter,
   Settings,
   CircleDot,
   Copy,
   DashboardSquare,
+  ExternalLink,
   EyeOff,
   MessageMultiple,
   MessageSquare,
@@ -44,6 +46,7 @@ import {
   remoteRequest,
 } from "../../connections/model/connections";
 import { Mascot } from "../kit/Mascot";
+import { StatusGlyph } from "./CrewKit";
 import { formatRelativeTime } from "../model/teammateThread.logic";
 import { type TeammateListEntry } from "../model/unread.logic";
 import {
@@ -689,10 +692,10 @@ export function TeammatesRail({
               </span>
               <span className="tm-row__dots">
                 {entry.status === "working" ? (
-                  <span className="tm-dot tm-dot--working tm-dot--pulse" />
+                  <StatusGlyph status="working" />
                 ) : null}
                 {entry.status === "waiting" ? (
-                  <span className="tm-dot tm-dot--waiting" />
+                  <StatusGlyph status="needs" />
                 ) : entry.unreadCount > 0 ? (
                   <span
                     className="tm-unread-badge"
@@ -784,12 +787,11 @@ export function TeammatesRail({
               </span>
               <span className="tm-row__dots">
                 {p.status === "working" ? (
-                  <span className="tm-dot tm-dot--working tm-dot--pulse" />
-                ) : null}
-                {p.status === "waiting" || p.markedUnread ? (
-                  <span
-                    className={`tm-dot ${p.status === "waiting" ? "tm-dot--waiting" : "tm-dot--unread"}`}
-                  />
+                  <StatusGlyph status="working" />
+                ) : p.status === "waiting" ? (
+                  <StatusGlyph status="needs" />
+                ) : p.markedUnread ? (
+                  <span className="tm-dot tm-dot--unread" />
                 ) : null}
               </span>
             </span>
@@ -1050,7 +1052,7 @@ export function TeammatesRail({
                   {waitingTotal}
                 </span>
               ) : workingTotal > 0 ? (
-                <span className="tm-dot tm-dot--working tm-dot--pulse" />
+                <StatusGlyph status="working" />
               ) : null}
             </button>
             <button
@@ -1113,7 +1115,7 @@ export function TeammatesRail({
                   <MessageMultiple className="size-3.5 shrink-0 text-content-muted" />
                   <span className="min-w-0 flex-1 truncate">#{ch.name}</span>
                 </button>
-                {isTauri() && <button type="button" className="tm-icon-btn" title={`Open #${ch.name} in a window`} onClick={()=>void invoke("crew_open_detached_window",{targetKind:"channel",targetId:ch.channelId}).catch(err=>window.alert(String(err)))}>↗</button>}
+                {isTauri() && <button type="button" className="tm-icon-btn" title={`Open #${ch.name} in a window`} aria-label={`Open #${ch.name} in a window`} onClick={()=>void invoke("crew_open_detached_window",{targetKind:"channel",targetId:ch.channelId}).catch(err=>window.alert(String(err)))}><ExternalLink className="size-3" /></button>}
                 </div>
               ))}
           </div>
@@ -1325,13 +1327,20 @@ export function TeammatesRail({
             {layout.waiting.length > 0 && (
               <div role="group" aria-label={t("crew.hq.needsYou")}>
                 <button type="button" className="tm-section-label tm-section-label--needs" aria-expanded={!needsCollapsed} onClick={()=>setNeedsCollapsed(v=>!v)}>
-                  {needsCollapsed?"▸":"▾"} {t("crew.hq.needsYou")} ({layout.waiting.length})
+                  <span className="inline-flex items-center gap-1">
+                    <ChevronRight className="crew-chevron size-3" />
+                    {t("crew.hq.needsYou")}
+                    <span className="crew-count">{layout.waiting.length}</span>
+                  </span>
                 </button>
                 {(!needsCollapsed || searchQuery) && layout.waiting.map(renderRow)}
               </div>
             )}
             {layout.pinned.length > 0 && (
               <div role="group" aria-label="Pinned teammates">
+                {layout.waiting.length > 0 ? (
+                  <div className="tm-section-label">Pinned</div>
+                ) : null}
                 {layout.pinned.map((entry) => (
                   <div
                     key={entry.profile.id}
@@ -1454,17 +1463,16 @@ export function TeammatesRail({
                       saveSidebarSections(next);
                     }}
                   >
-                    <span>{section.collapsed ? "▸" : "▾"}</span>
-                    <span>
-                      {section.name} ({items.length})
-                    </span>
+                    <ChevronRight className="crew-chevron size-3" />
+                    <span>{section.name}</span>
+                    <span className="crew-count">{items.length}</span>
                   </button>
                   {renameFolder===section.id?<input autoFocus maxLength={64} className="tm-input min-w-0" aria-label="Folder name" defaultValue={section.name}
                      onKeyDown={e=>{e.stopPropagation();if(e.key==="Escape"){e.currentTarget.value=section.name;setRenameFolder(null);}else if(e.key==="Enter")e.currentTarget.blur();}}
                      onBlur={e=>{const name=e.target.value.trim();setRenameFolder(null);if(!name||name===section.name)return;
                       const next=sidebarSections.map(s=>s.id===section.id?{...s,name}:s);
                       setSidebarSections(next);saveSidebarSections(next);}}/>:
-                    <button type="button" aria-label={`Rename folder ${section.name}`} className="tm-icon-btn" onClick={()=>setRenameFolder(section.id)}>✎</button>}
+                    <button type="button" aria-label={`Rename folder ${section.name}`} className="tm-icon-btn" onClick={()=>setRenameFolder(section.id)}><Pencil className="size-3" /></button>}
                   <button
                     type="button"
                     className="text-[10.5px] text-content-muted hover:text-danger-fg"

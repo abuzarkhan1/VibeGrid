@@ -118,7 +118,7 @@ import { MOD } from "../../platform/tauri/platform";
 import { formatRelativeCompact } from "../../shared/lib/relativeTime";
 import { useRailTooltip } from "./RailTooltip";
 import { DevModeSlot, TabVisitNav } from "./TitleBar";
-import { SidebarUpdateFooter, UpdateRailProgress } from "./SidebarUpdate";
+import { SidebarUpdateFooter, UpdateRailButton } from "./SidebarUpdate";
 import type { InstalledUpdate } from "../model/updateNotice";
 import { SettingsNav } from "./SettingsRail";
 import { Shimmer } from "../../shared/ui/Shimmer";
@@ -1045,7 +1045,6 @@ export function ProjectRail({
           {...railTooltip.handlers}
           className="project-tool-rail flex w-12 shrink-0 flex-col items-center"
         >
-          <UpdateRailProgress className="mt-2 shrink-0" />
           <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="flex flex-col items-center gap-1 px-1.5 py-1.5">
               {availableTools.map((id) => {
@@ -1112,6 +1111,13 @@ export function ProjectRail({
               </button>
             </div>
           </div>
+          {settingsOpen ? (
+            <UpdateRailButton
+              update={updateNotice}
+              onOpenWhatsNew={onOpenWhatsNew}
+              onDismissUpdate={onDismissUpdate}
+            />
+          ) : null}
           <div className="shrink-0 p-2" data-rail-tip="Settings">
             <SettingsQuickMenu
               compact

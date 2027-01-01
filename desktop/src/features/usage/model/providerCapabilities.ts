@@ -15,6 +15,7 @@ export const USAGE_PROVIDERS = [
   "minimax",
   "alysis",
   "stepcode",
+  "codebuddy",
 ] as const;
 
 export type UsageProviderId = (typeof USAGE_PROVIDERS)[number];
@@ -242,6 +243,13 @@ export const PROVIDER_CAPABILITIES: Record<
     id: "stepcode", label: "Step Code",
     quota: { source: "none", note: "No account quota source is available.", scope: "none" },
     credits: { source: "none", note: "No credit balance source is available." },
+    tokens: { source: "local-turn-log", note: null },
+    cost: { source: "none", note: "Pricing depends on the configured provider." },
+  },
+  codebuddy: {
+    id: "codebuddy", label: "WorkBuddy Code",
+    quota: { source: "none", note: "No account quota source is available.", scope: "none" },
+    credits: { source: "none", note: "WorkBuddy reports credits spent per reply. The remaining balance is only on its website." },
     tokens: { source: "local-turn-log", note: null },
     cost: { source: "none", note: "Pricing depends on the configured provider." },
   },

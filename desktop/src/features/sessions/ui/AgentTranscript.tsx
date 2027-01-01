@@ -25,6 +25,7 @@ import {
   X,
 } from "../../../shared/ui/icons";
 import {
+  Fragment,
   memo,
   startTransition,
   useCallback,
@@ -101,6 +102,7 @@ import type { Attachment } from "../model/session";
 import { visibleUserPrompt } from "../../orchestration/model/orchestration";
 import { playCue } from "../../settings/model/sounds";
 import { legacyTaskListFromText } from "../model/taskList";
+import { formatCredits } from "../model/credits";
 import { resolveModel } from "../model/models";
 import { harnessForTurn } from "../model/secondOpinion";
 import { TranscriptTurnCache } from "../model/transcriptTurnCache";
@@ -155,6 +157,7 @@ const CanvasTurnCards = lazySurface<CanvasTurnCardsProps>(async () => {
   return { default: () => null };
 });
 import { AgentMarkdown } from "./AgentMarkdown";
+import { ThinkingPeek } from "./ThinkingPeek";
 import { MonoWorkTicker } from "./VibeWorkTicker";
 import { monoWorkStatus } from "../model/vibeWorkStatus";
 import { isEmojiOnlyMessage } from "../model/emojiMessage";
@@ -218,7 +221,7 @@ import {
 
 const NEAR_BOTTOM_PX = 16;
 const WHEEL_HOLD_MS = 150;
-const STEP_ENTRANCE_MS = 480;
+const STEP_ENTRANCE_MS = 320;
 const STEP_ENTRANCE_MIN_MS = 160;
 const STEP_QUEUE_CALM_MS = 960;
 const STEP_QUEUE_MS = 2000;
@@ -406,6 +409,7 @@ function AgentTranscriptComponent({
   );
   const wasVisible = useRef(false);
   const [scrollerEl, setScrollerEl] = useState<HTMLDivElement | null>(null);
+  const liveTurns = useRef(new Set<string>());
   const seenBlocks = useRef<Set<string> | null>(null);
   if (!seenBlocks.current) {
     seenBlocks.current = new Set(
@@ -799,6 +803,14 @@ function AgentTranscriptComponent({
     [messageDeliveries],
   );
   const turns = turnCache.group(blocks, managed, inlineWork);
+  const currentProposalId = blocks.reduce<string | undefined>(
+    (latest, block) =>
+      block.orchestration &&
+      ["ready", "starting", "approved"].includes(block.orchestration.status)
+        ? block.id
+        : latest,
+    undefined,
+  );
   const activeTurnIndex = turns.reduce(
     (latest, turn, index) =>
       turn[0].monoHabit || turn[0].role === "handoff" ? latest : index,
@@ -1273,6 +1285,8 @@ function AgentTranscriptComponent({
             : folded;
           const workOpen = openWork[turnId] ?? folded.some(failedTool);
           const live = visible && !settled && !preparingHandoff;
+          if (!settled) liveTurns.current.add(turnId);
+          const ranHere = liveTurns.current.has(turnId);
           const turnModelName =
             agentName ??
             turnModel?.name ??
@@ -1337,7 +1351,7 @@ function AgentTranscriptComponent({
                     (item) =>
                       item.type !== "block" || item.block.role !== "user",
                   )
-                : firstFoldableIndex(items);
+                : firstWorkIndex(items, live);
           const foldLineAt = fold
             ? fold.start
             : firstWork >= 0
@@ -1390,10 +1404,8 @@ function AgentTranscriptComponent({
                   onOpenFile={onOpenFile}
                   onOpenDiff={onOpenDiff}
                 />
-              ) : itemIndex === initialThinkingAt ? (
-                activity ? null : (
-                  <InitialThinking key={item.blocks[0].id} live={live} />
-                )
+              ) : itemIndex === initialThinkingAt && !activity ? (
+                <InitialThinking key={item.blocks[0].id} live={live} />
               ) : (
                 <ActivityPhases
                   key={item.blocks[0].id}
@@ -1528,6 +1540,7 @@ function AgentTranscriptComponent({
                   agentColor={agentColor}
                   live={live}
                   activeRow={!!activity}
+                  justSettled={settled && ranHere}
                   announcement={
                     activity
                       ? activity.status
@@ -1567,9 +1580,26 @@ function AgentTranscriptComponent({
                   const inFold =
                     !!fold && itemIndex >= fold.start && itemIndex <= fold.end;
                   if (inFold) {
-                    if (itemIndex !== fold.start) return [];
+                    const leaving =
+                      ranHere && !workOpen && item.type !== "subagents"
+                        ? [
+                            <TurnRow
+                              key={`row-${turnItemKey(item)}`}
+                              folded
+                              flush
+                            >
+                              {() => (
+                                <div className="flow-root pb-1">
+                                  {renderItem(item, itemIndex)}
+                                </div>
+                              )}
+                            </TurnRow>,
+                          ]
+                        : [];
+                    if (itemIndex !== fold.start) return leaving;
                     return [
                       foldLineRow,
+                      ...leaving,
                       <TurnRow key="work-details" folded={!workOpen}>
                         {() =>
                           foldWork.map(({ entry, index }, offset) => (
@@ -1579,7 +1609,7 @@ function AgentTranscriptComponent({
                               data-transcript-search-current={
                                 isCurrentItem(entry) || undefined
                               }
-                              className={`flow-root pb-1 last:pb-0 pl-5 zen-fold-rail ${
+                              className={`flow-root pb-1 last:pb-0 zen-fold-rail ${
                                 offset === foldWork.length - 1
                                   ? "zen-fold-tail"
                                   : ""
@@ -1609,9 +1639,8 @@ function AgentTranscriptComponent({
                       )),
                     ];
                   }
-                  const row = (
+                  const content = (
                     <div
-                      key={turnItemKey(item)}
                       data-transcript-search-item
                       data-transcript-search-current={
                         isCurrentItem(item) || undefined
@@ -1621,6 +1650,21 @@ function AgentTranscriptComponent({
                       {renderItem(item, itemIndex)}
                     </div>
                   );
+                  const row =
+                    ranHere &&
+                    item.type !== "subagents" &&
+                    !inlineWork &&
+                    !(item.type === "block" && item.block.role === "user") ? (
+                      <TurnRow
+                        key={`row-${turnItemKey(item)}`}
+                        folded={false}
+                        flush
+                      >
+                        {content}
+                      </TurnRow>
+                    ) : (
+                      <Fragment key={turnItemKey(item)}>{content}</Fragment>
+                    );
                   const launches = launchCards.afterItem.get(itemIndex);
                   const cards =
                     launches &&
@@ -1648,7 +1692,14 @@ function AgentTranscriptComponent({
                       className="px-4 pt-1 pb-2"
                       data-orchestration-result
                     >
-                      <OrchestrationPreview block={block} busy={!!busy} />
+                      <OrchestrationPreview
+                        block={block}
+                        busy={!!busy}
+                        superseded={
+                          block.orchestration?.status === "ready" &&
+                          block.id !== currentProposalId
+                        }
+                      />
                     </div>
                   ))}
               {settled && launchCards.atEnd.length > 0
@@ -1693,6 +1744,7 @@ function AgentTranscriptComponent({
                 standaloneReply ||
                 (inlineWork && firstWork >= 0)) ? (
                 <TurnDuration
+                  arriving={ranHere}
                   revealOnHover={inlineWork}
                   elapsedMs={durationMs ?? null}
                   label={
@@ -1869,6 +1921,13 @@ function DaySeparator({ at }: { at: number }) {
   );
 }
 
+function firstWorkIndex(items: TurnItem[], live: boolean): number {
+  const foldable = firstFoldableIndex(items);
+  return foldable < 0 && live
+    ? items.findIndex((item) => item.type === "activity")
+    : foldable;
+}
+
 function InitialThinking({ live }: { live: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2 px-4 pt-3 pb-1 font-sans text-sm text-content-muted">
@@ -1934,14 +1993,12 @@ function LiveFoldTitle({
 }) {
   const elapsed = formatElapsed(useElapsedFrom(startedAt, paused));
   const name = modelName?.trim();
-  const compact = state === "composing" || paused;
   return (
     <span
       className="turn-progress font-sans"
-      data-compact={compact}
       title={background?.length ? background.join("\n") : undefined}
     >
-      <ActivityOrb state={state} large={!compact} />
+      <ActivityOrb state={state} />
       <span className="turn-progress-copy">
         {name && !paused && (
           <span className="turn-model truncate" title={name}>
@@ -1990,6 +2047,7 @@ function TurnDuration({
   onSecondOpinion,
   onHandoff,
   revealOnHover = false,
+  arriving = false,
 }: {
   elapsedMs: number | null;
   label?: string;
@@ -2011,6 +2069,7 @@ function TurnDuration({
   onSecondOpinion?: (target: ModelTarget) => void;
   onHandoff?: (target: ModelTarget) => void;
   revealOnHover?: boolean;
+  arriving?: boolean;
 }) {
   const label =
     completionLabel ?? formatWorkedDuration(elapsedMs, modelName);
@@ -2020,11 +2079,12 @@ function TurnDuration({
       className="size-[3px] shrink-0 rounded-full bg-content/25"
     />
   );
+  const [entering] = useState(arriving);
   return (
     <div
       data-turn-actions
       aria-label={label}
-      className={`flex w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden px-4 pt-1 pb-3 font-sans text-sm text-content-muted${revealOnHover ? " turn-actions-hover" : ""}`}
+      className={`flex w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden px-4 pt-1 pb-3 font-sans text-xs text-content-muted${entering ? " turn-actions-arrive" : ""}${revealOnHover ? " turn-actions-hover" : ""}`}
     >
       <span className="flex shrink-0 items-center gap-1">
         {output ? (
@@ -2094,6 +2154,16 @@ function TurnDuration({
           </span>
         </span>
       )}
+      {metrics?.credits ? (
+        <span
+          data-turn-credits
+          title="Credits this reply used"
+          className="flex shrink-0 items-center gap-2.5 tabular-nums"
+        >
+          {dot}
+          {formatCredits(metrics.credits)}
+        </span>
+      ) : null}
       {completedAt != null ? (
         <span className="flex shrink-0 items-center gap-2.5">
           {dot}
@@ -3008,9 +3078,11 @@ function UserMessageBlock({
 
 function TurnRow({
   folded,
+  flush = false,
   children,
 }: {
   folded: boolean;
+  flush?: boolean;
   children: ReactNode | (() => ReactNode);
 }) {
   const [foldState, setFoldState] = useState<
@@ -3056,7 +3128,7 @@ function TurnRow({
     >
       {/* EXTERNAL(CSS Grid): Padding on a CSS Grid item survives a 0fr track collapse and leaves a 4px gap per folded row, so padding must sit on an inner element. */}
       <div>
-        <div className="pb-1">
+        <div className={flush ? undefined : "pb-1"}>
           {typeof children === "function" ? children() : children}
         </div>
       </div>
@@ -3075,6 +3147,7 @@ function WorkFoldLine({
   agentColor,
   live = false,
   activeRow,
+  justSettled = false,
   announcement,
   expandable,
   open,
@@ -3086,6 +3159,7 @@ function WorkFoldLine({
   agentColor?: Props["agentColor"];
   live?: boolean;
   activeRow: boolean;
+  justSettled?: boolean;
   announcement?: string;
   expandable: boolean;
   open: boolean;
@@ -3093,12 +3167,16 @@ function WorkFoldLine({
 }) {
   const content = (
     <>
-      {activeRow ? null : agentColor ? (
-        <ProjectDot color={agentColor.color} className="size-3.5 shrink-0" />
-      ) : harness ? (
-        <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
-      ) : (
-        <ActivityPhaseIcon kind={kind} />
+      {activeRow ? null : (
+        <span className="turn-mark">
+          {agentColor ? (
+            <ProjectDot color={agentColor.color} className="size-3.5 shrink-0" />
+          ) : harness ? (
+            <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
+          ) : (
+            <ActivityPhaseIcon kind={kind} />
+          )}
+        </span>
       )}
       <span className="min-w-0 truncate">{open && !live ? "Activity" : title}</span>
       {expandable ? (
@@ -3110,7 +3188,7 @@ function WorkFoldLine({
       ) : null}
     </>
   );
-  const row = `chat-activity-line ${activeRow ? "turn-live" : ""} ${open ? "zen-fold-drop" : ""}`;
+  const row = `chat-activity-line ${activeRow ? "turn-live" : ""} ${justSettled ? "turn-settled" : ""} ${open ? "zen-fold-drop" : ""}`;
 
   return (
     <>
@@ -3668,7 +3746,7 @@ function ActivityPhaseGroup({
         className={active ? "zen-phase-live" : undefined}
       >
         <div className="zen-phase-root flex min-w-0 flex-col">
-          {phase.steps.map((block) => {
+          {phase.steps.map((block, index) => {
             const arriving =
               active && !returning && !settled.current?.has(block.id);
             return (
@@ -3682,6 +3760,7 @@ function ActivityPhaseGroup({
                   block={block}
                   cwd={cwd}
                   live={active}
+                  latest={index === phase.steps.length - 1}
                   onApproval={onApproval}
                   onOpenFile={onOpenFile}
                   onOpenDiff={onOpenDiff}
@@ -3705,6 +3784,7 @@ function ActivityPhaseGroup({
             block={phase.steps[0]}
             cwd={cwd}
             live={active}
+            latest
             onApproval={onApproval}
             onOpenFile={onOpenFile}
             onOpenDiff={onOpenDiff}
@@ -3779,7 +3859,7 @@ function ActivityPhaseGroup({
                   />
                 </div>
               ) : null}
-              {phase.steps.map((block) => {
+              {phase.steps.map((block, index) => {
                 const arriving =
                   active && !returning && !settled.current?.has(block.id);
                 return (
@@ -3793,6 +3873,7 @@ function ActivityPhaseGroup({
                       block={block}
                       cwd={cwd}
                       live={active}
+                      latest={index === phase.steps.length - 1}
                       onApproval={onApproval}
                       onOpenFile={onOpenFile}
                       onOpenDiff={onOpenDiff}
@@ -4327,6 +4408,7 @@ function ActivityRow({
   block,
   cwd,
   live = false,
+  latest = false,
   onApproval,
   onOpenFile,
   onOpenDiff,
@@ -4334,6 +4416,7 @@ function ActivityRow({
   block: Block;
   cwd?: string;
   live?: boolean;
+  latest?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
@@ -4345,6 +4428,7 @@ function ActivityRow({
         cwd={cwd}
         expandable
         bare
+        peek={live && latest && !!block.streaming}
         onOpenFile={onOpenFile}
       />
     );
@@ -4465,17 +4549,27 @@ function ActivityThinkingRow({
   cwd,
   expandable = false,
   bare = false,
+  peek = false,
   onOpenFile,
 }: {
   block: Block;
   cwd?: string;
   expandable?: boolean;
   bare?: boolean;
+  peek?: boolean;
   onOpenFile?: (path: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const text = proseSummary(block.text) || "Thinking";
   const pulse = block.streaming && !bare ? "zen-thinking-pulse" : "";
+  const preview = bare ? (
+    <ThinkingPeek
+      text={block.text}
+      live={peek && !open}
+      cwd={cwd}
+      onOpenFile={onOpenFile}
+    />
+  ) : null;
   const icon = bare ? null : (
     <Minus
       className={`size-3.5 shrink-0 text-content/40 ${pulse}`}
@@ -4504,8 +4598,12 @@ function ActivityThinkingRow({
     );
   }
 
+  if (peek && !open)
+    return <div className="thinking-row flex min-w-0 flex-col">{preview}</div>;
+
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className="thinking-row flex min-w-0 flex-col">
+      {preview}
       <button
         type="button"
         aria-expanded={open}
@@ -5019,10 +5117,10 @@ function ToolCallSummary({
       return (
         <span className="min-w-0 flex-1" title={label}>
           <span
-            className={`inline-flex max-w-full rounded-md border px-2 py-0.5 font-mono text-[12px] leading-relaxed ${
+            className={`inline-flex max-w-full font-mono text-[12px] leading-relaxed ${
               failed
-                ? "border-state-danger/30 bg-state-danger/8 text-state-danger"
-                : "border-content/10 bg-content/[0.045] text-content/75"
+                ? "text-state-danger"
+                : "text-content/70"
             }`}
           >
             <span className="line-clamp-2 break-words">{label}</span>
@@ -5060,8 +5158,8 @@ function ToolCallSummary({
       : "text-content/85";
 
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[13px]">
-      <span className={`shrink-0 font-sans text-sm ${actionTone}`}>
+    <span className="flex min-w-0 flex-1 items-center gap-1 font-mono text-[12px]">
+      <span className={`shrink-0 font-sans text-[13px] ${actionTone}`}>
         {action}
       </span>
       {isFile ? (
@@ -5075,7 +5173,7 @@ function ToolCallSummary({
             onOpenFile={onOpenFile}
             className={`-my-0.5 flex min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left hover:text-content ${
               chip
-                ? `max-w-full bg-content/6 hover:bg-content/10 ${targetTone}`
+                ? `max-w-full hover:bg-content/6 ${targetTone}`
                 : `flex-1 hover:bg-content/6 ${targetTone}`
             }`}
           >
@@ -5087,7 +5185,7 @@ function ToolCallSummary({
             type="button"
             className={`-my-0.5 flex min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left hover:text-content ${
               chip
-                ? `max-w-full bg-content/6 hover:bg-content/10 ${targetTone}`
+                ? `max-w-full hover:bg-content/6 ${targetTone}`
                 : `flex-1 hover:underline ${targetTone}`
             }`}
             title={target}
@@ -5103,7 +5201,7 @@ function ToolCallSummary({
           <span
             className={`flex min-w-0 items-center gap-1 rounded px-1 ${
               chip
-                ? `max-w-full bg-content/6 ${targetTone}`
+                ? `max-w-full ${targetTone}`
                 : `flex-1 ${targetTone}`
             }`}
             title={target}
@@ -5119,10 +5217,10 @@ function ToolCallSummary({
         >
           {chip ? (
             <span
-              className={`inline-flex max-w-full rounded-md border px-2 py-0.5 font-mono text-[12px] leading-relaxed ${
+              className={`inline-flex max-w-full font-mono text-[12px] leading-relaxed ${
                 failed
-                  ? "border-state-danger/30 bg-state-danger/8 text-state-danger"
-                  : "border-content/10 bg-content/[0.045] text-content/75"
+                  ? "text-state-danger"
+                  : "text-content/70"
               }`}
             >
               <span className="line-clamp-2 break-words">{target}</span>
@@ -5392,9 +5490,9 @@ function justSent(block: Block | undefined): boolean {
 }
 
 const PROMPT_JUST_SENT_MS = 1500;
-const PROMPT_RISE_MS = 560;
-const PROMPT_REVEAL_MS = 320;
-const PROMPT_FADE_MS = 480;
+const PROMPT_RISE_MS = 420;
+const PROMPT_REVEAL_MS = 220;
+const PROMPT_FADE_MS = 240;
 const PROMPT_RISE_FROM = 0.3;
 
 function riseIntoAnchor(scroller: HTMLElement | null, blockId: string) {

@@ -5,6 +5,7 @@
 @import "./website.css";
 @import "./fills.css";
 @import "./system.css";
+@import "./craft.css";
 
 @font-face {
   font-family: "VibeGrid Inter";
@@ -18,7 +19,7 @@
   border-radius: 5px;
   background:
     radial-gradient(circle, #fff9 0.6px, transparent 0.8px) 0 0 / 4px 4px,
-    linear-gradient(145deg, #b4e6ff 18%, #528fdb 50%, #162d5e 80%);
+    linear-gradient(115deg, #cceaff 50%, #0e0e0e 51%);
   box-shadow: inset 0 0 0 1px #5595d655;
 }
 html[data-design="signature"]:root {
@@ -54,7 +55,7 @@ html[data-design="signature"] {
   & [data-home-visible]:focus-within .ink-field-background {
     opacity: 0.4;
   }
-  & [data-session-empty="false"][data-project-chat-background="false"] {
+  &.theme-light [data-session-empty="false"][data-project-chat-background="false"] {
     background-image: radial-gradient(
       ellipse at 50% 0%,
       rgb(48 140 236 / 6%),

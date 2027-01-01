@@ -1,13 +1,11 @@
 import {
   useMemo,
-  useState,
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
 import {
   COMPOSER_FROST_DEFAULT,
   loadComposerFrost,
-  saveComposerFrost,
   subscribeComposerFrost,
 } from "../../settings/model/appearance";
 import { contrast, isHex } from "../../themes/theme";
@@ -159,18 +157,7 @@ export function useComposerDesign() {
     loadComposerFrost,
     () => COMPOSER_FROST_DEFAULT,
   );
-  const current = useMemo(() => ({ ...saved, winter }), [saved, winter]);
-  const [preview, setPreview] = useState<ComposerDesign | null>(null);
-  function apply() {
-    if (!preview) return;
-    const { winter: nextWinter, ...layout } = preview;
-    if (preview === defaults) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify({ ...layout, v: 2 }));
-    saveComposerFrost(nextWinter);
-    window.dispatchEvent(new Event(event));
-    setPreview(null);
-  }
-  return { design: preview ?? current, preview, setPreview, apply };
+  return useMemo(() => ({ ...saved, winter }), [saved, winter]);
 }
 
 export function designStyle(d: ComposerDesign): CSSProperties {

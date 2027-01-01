@@ -1,0 +1,16 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: normal
+- tapOn:
+    id: "Home.pending.ask-tests"
+- assertVisible: "npm test.*"
+- tapOn:
+    id: "Decision.allow"
+- extendedWaitUntil:
+    notVisible:
+      id: "Decision.allow"
+    timeout: 10000
+- assertVisible: "Desktop calls 1"

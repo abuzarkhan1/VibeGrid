@@ -17,6 +17,7 @@ import { TaskDiffModal, type TaskDiffSummary } from "./TaskDiffModal";
 import { retryTeammateTask, upsertTeammateTask } from "../model/teammatesActions";
 import { cleanTaskWorktree } from "../model/worktreeLifecycle";
 import { getTeammateTurnBridge } from "../model/teammateTurnBridge";
+import { waitReasonLabelKey } from "../model/crewChannels";
 import { translateCrew, useCrewText, type CrewMessageKey } from "../model/crewI18n";
 
 const diffStatCache = new Map<string, { files: number; add: number; del: number }>();
@@ -56,6 +57,14 @@ export function queueReasonLabel(
       return translate("crew.task.queue.resumeTeammate");
     case "link-project":
       return translate("crew.task.queue.linkProject");
+    case "browser-lock":
+    case "worktree-lock":
+    case "concurrency-cap":
+    case "rate-limit":
+    case "teammate-busy": {
+      const label = translate(waitReasonLabelKey(reason));
+      return label.charAt(0).toUpperCase() + label.slice(1);
+    }
     default:
       return reason ? reason : null;
   }

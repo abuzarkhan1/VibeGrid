@@ -1602,7 +1602,7 @@ mod tests {
             _ => (false, None),
         });
         assert_eq!(statuses.len(), Kind::ALL.len());
-        assert_eq!(statuses.len(), 16);
+        assert_eq!(statuses.len(), 17);
         for kind in Kind::ALL {
             let found = statuses
                 .iter()

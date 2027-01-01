@@ -1,0 +1,9 @@
+{
+  "schema": "workspace#/$defs/Goals",
+  "value": {
+    "goal": {
+      "text": "x",
+      "state": "done"
+    }
+  }
+}

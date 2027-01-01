@@ -1,0 +1,13 @@
+{
+  "schema": "pair#/$defs/PairStart",
+  "value": {
+    "publicJwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "y": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    },
+    "label": "Pixel",
+    "protocol": 1
+  }
+}

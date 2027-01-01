@@ -1,4 +1,6 @@
 import {writeTeammateMemory} from "../model/teammatesActions";
+import { StatusGlyph } from "./CrewKit";
+import { crewStatus } from "../model/crewStatus";
 import { controlTask } from "../model/crewTaskControl";
 import {invoke} from "@tauri-apps/api/core";
 import {getTeammateTurnBridge} from "../model/teammateTurnBridge";
@@ -513,11 +515,11 @@ export function CrewWarRoom({
               #{channelName}{" "}
               {channelId === "crew" ? t("crew.warroom.suffix") : ""}
             </span>
-            <span className="hidden min-w-0 truncate text-[11.5px] text-content-muted sm:inline">
-              {channel?.memoryMd
-                ? channel.memoryMd.split("\n")[0]?.slice(0, 72)
-                : t("crew.warroom.subtitle")}
-            </span>
+            {channel?.memoryMd ? (
+              <span className="hidden min-w-0 truncate text-[11.5px] text-content-muted sm:inline">
+                {channel.memoryMd.split("\n")[0]?.slice(0, 72)}
+              </span>
+            ) : null}
           </div>
           <div className="tm-thread-controls gap-2">
             <PinnedMessagesPopover
@@ -557,7 +559,7 @@ export function CrewWarRoom({
             </div>
             <button
               type="button"
-              className="tm-btn tm-btn--sm tm-btn--primary"
+              className="tm-btn tm-btn--sm tm-btn--ghost"
               onClick={onOpenPlaybooks}
             >
               <Sparkles className="size-3" />
@@ -568,9 +570,9 @@ export function CrewWarRoom({
       </div>
 
       {channelTasks.length > 0 && (
-        <details className="mt-[var(--tm-bar)] px-4 py-1 text-xs text-content-muted">
-          <summary className="cursor-pointer">
-            Member tasks ({channelTasks.length})
+        <details className="crew-chan-tasks mt-[var(--tm-bar)]">
+          <summary>
+            Member tasks <span className="crew-count">{channelTasks.length}</span>
           </summary>
           <div className="max-h-40 overflow-auto">
             {channelTasks.map((task) => {
@@ -615,7 +617,8 @@ export function CrewWarRoom({
                 }
               };
               return (
-                <div key={task.taskId} className="flex items-center gap-2 py-1">
+                <div key={task.taskId} className="crew-chan-tasks__row">
+                  <StatusGlyph status={crewStatus(task)} label={crewStatus(task)} />
                   <span
                     className="flex-1 truncate"
                     title={task.targetProjectCwd}
@@ -625,6 +628,7 @@ export function CrewWarRoom({
                   <button
                     disabled={!!busyTask}
                     type="button"
+                    className="tm-btn tm-btn--sm tm-btn--ghost"
                     onClick={() => void control(paused ? "resume" : "pause")}
                   >
                     {paused ? "Resume" : "Pause"}
@@ -633,6 +637,7 @@ export function CrewWarRoom({
                     <button
                       disabled={!!busyTask}
                       type="button"
+                      className="tm-btn tm-btn--sm tm-btn--ghost"
                       onClick={() => void control("stop")}
                     >
                       Stop

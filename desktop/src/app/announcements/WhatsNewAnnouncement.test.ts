@@ -4,6 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WhatsNewAnnouncement } from "./WhatsNewAnnouncement";
 
+const TOPICS = [
+  "## [0.1.25] - 2026-09-01",
+  "### Board\n- Plan work.\n- Second detail.",
+  "### Crew\n- Hire help.",
+  "### Fixes\n- Fixed it.",
+].join("\n\n");
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -48,12 +55,12 @@ describe("WhatsNewAnnouncement", () => {
     expect(
       document.querySelector('[role="dialog"][aria-modal="true"]'),
     ).not.toBeNull();
-    expect(document.body.textContent).toContain("What's new in VibeGrid 0.1.25");
+    expect(document.body.textContent).toContain("VibeGrid 0.1.25 release notes");
 
-    act(() => button("Got it").click());
+    act(() => button("Done").click());
 
     expect(document.body.textContent).not.toContain(
-      "What's new in VibeGrid 0.1.25",
+      "VibeGrid 0.1.25 release notes",
     );
     const seen = JSON.parse(localStorage.getItem("vibegrid:announcements:v1")!);
     expect(seen.seen).toContain("whats-new:0.1.25");
@@ -70,14 +77,30 @@ describe("WhatsNewAnnouncement", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("hands off to the full notes from the confirm action", () => {
-    const onOpenNotes = vi.fn();
-    render({ onOpenNotes });
+  it("opens the full notes in place and counts them as seen", () => {
+    render({ changelog: TOPICS });
+    expect(document.querySelectorAll(".release-highlights dt")).toHaveLength(3);
 
     act(() => button("Read full notes").click());
 
-    expect(onOpenNotes).toHaveBeenCalledWith("0.1.25");
+    expect(localStorage.getItem("vibegrid:announcements:v1")).toContain(
+      "whats-new:0.1.25",
+    );
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Second detail.");
+    expect(dialog.querySelectorAll(".release-topics button")).toHaveLength(3);
+    expect(document.activeElement?.className).toBe("release-content");
+
+    act(() => button("Done").click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("shows short notes whole, without a summary or topic list", () => {
+    render({});
+
+    expect(document.body.textContent).toContain("Test release notes.");
+    expect(document.querySelector(".release-highlights")).toBeNull();
+    expect(document.querySelector(".release-topics")).toBeNull();
   });
 
   it("renders nothing when the version has no release notes", () => {

@@ -8,6 +8,7 @@ import {
   ttlLabel,
 } from "../model/claudeCache";
 import { summarizeSessionContextUsage } from "../model/contextCommand";
+import { formatCredits } from "../model/credits";
 import { formatTokens, type ContextUsage } from "../model/contextUsage";
 import { HARNESS_TITLE, type Block, type HarnessId } from "../model/session";
 
@@ -142,7 +143,9 @@ export function ContextInspector({
         />
       </div>
 
-      {summary.recordedCacheReadTokens > 0 || summary.recordedCostUsd > 0 ? (
+      {summary.recordedCacheReadTokens > 0 ||
+      summary.recordedCostUsd > 0 ||
+      summary.recordedCredits > 0 ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 px-0.5 text-[11px] text-content-muted">
           {summary.recordedCacheReadTokens > 0 ? (
             <span className="tabular-nums">
@@ -155,6 +158,11 @@ export function ContextInspector({
           {summary.recordedCostUsd > 0 ? (
             <span className="tabular-nums">
               Reported cost: ${summary.recordedCostUsd.toFixed(4)}
+            </span>
+          ) : null}
+          {summary.recordedCredits > 0 ? (
+            <span className="tabular-nums">
+              Spent in this chat: {formatCredits(summary.recordedCredits)}
             </span>
           ) : null}
         </div>

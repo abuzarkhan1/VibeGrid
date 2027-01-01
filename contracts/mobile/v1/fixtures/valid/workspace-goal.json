@@ -1,0 +1,11 @@
+{
+  "schema": "workspace#/$defs/Goals",
+  "value": {
+    "goal": {
+      "text": "Ship checkout",
+      "state": "active",
+      "startedAt": 1,
+      "updatedAt": 2
+    }
+  }
+}

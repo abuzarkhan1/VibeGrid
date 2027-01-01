@@ -977,7 +977,9 @@ export class HostEngine {
           : block,
       ),
     };
-    if (message)
+    const last = session.blocks.at(-1);
+    const alreadyShown = last?.notice === "error" && last.text === message;
+    if (message && !alreadyShown)
       session.blocks.push({
         id: randomUUID(),
         role: "system",

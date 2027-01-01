@@ -51,12 +51,15 @@ Actions, with the JSON object each one takes:
             harness/model IDs you may assign.
   delegate  {"title":"Short title","harness":"<id from list>",
              "model":"<id from list>","prompt":"Self-contained instructions",
-             "files":["src/feature"],"dependsOn":["<taskId>"]}
+             "files":["src/feature"],"dependsOn":["<taskId>"],
+             "acceptance":["npm test passes"]}
             Queue a worker and return its taskId. "model" is optional and
             defaults to the first model list allows for that harness.
             "files" is the write scope: project-relative paths, where a
             directory covers its descendants and ["."] reserves the whole
-            checkout. "dependsOn" holds taskIds that must be reviewed first.
+            checkout. "dependsOn" holds taskIds that must be reviewed first;
+            their accepted results are handed to this worker. "acceptance" is
+            an optional list of checkable statements that are true when done.
   get       {"taskId":"..."}
             One task, including its latest result.
   wait      {"timeoutSeconds":20}
@@ -73,16 +76,22 @@ Actions, with the JSON object each one takes:
             Redirect an agent that is still running, without discarding the
             work it has already done. Use this the moment you see it going
             the wrong way; message only lands once it has stopped.
-  message   {"taskId":"...","text":"..."}
+  message   {"taskId":"...","text":"...","dependsOn":["<taskId>"]}
             Send a stopped worker another turn within its existing scope; it
-            keeps its session, checkout and history.
+            keeps its session, checkout and history. On a queued task it
+            replaces the instructions. "dependsOn" is optional and replaces
+            the prerequisites, for example after one was cancelled.
   retry     {"taskId":"...","text":"...","files":["src/feature"]}
             Retry a stopped worker with corrected project-relative write
             scopes. Use this only when the additional files are required.
   cancel    {"taskId":"..."}
-            Cancel a task, whether it is running or still queued.
-  review    {"taskId":"..."}
-            Accept a completed task's result.
+            Cancel a task, whether it is running or still queued. Queued tasks
+            that depended on it are returned as "blockedTasks".
+  review    {"taskId":"...","evidence":"npm test: 42 passed"}
+            Accept a completed task's result and bring its changes into the
+            lead checkout. "evidence" says what you checked; it is required
+            when the task has acceptance criteria. Workers queued on the same
+            files start only after this.
   finish    {}
             End the run, once every task is accepted or cancelled.
 
@@ -96,8 +105,8 @@ Outputs (inside {"ok":true,"result":...}):
   steer     {taskId, steered}
   message   {taskId, status}
   retry     {taskId, status, files}
-  cancel    {cancelled: true}
-  review    {accepted: true, integrated, cleaned}
+  cancel    {cancelled: true} (plus blockedTasks when dependents are stuck)
+  review    {accepted: true, integrated, cleaned, files}
   finish    {finished: true} (plus cleanupPending when a worktree remains)
 
 Usual loop: list -> delegate ... -> wait or get -> steer an agent that drifts,
@@ -1287,10 +1296,20 @@ fn validate_action_input(action: &str, input: &Value) -> Result<(), String> {
         .ok_or_else(|| "Input must be a JSON object".to_string())?;
     let allowed: &[&str] = match action {
         "list" | "finish" => &[],
-        "delegate" => &["title", "harness", "model", "prompt", "files", "dependsOn"],
-        "get" | "cancel" | "review" => &["taskId"],
+        "delegate" => &[
+            "title",
+            "harness",
+            "model",
+            "prompt",
+            "files",
+            "dependsOn",
+            "acceptance",
+        ],
+        "get" | "cancel" => &["taskId"],
+        "review" => &["taskId", "evidence"],
         "wait" => &["timeoutSeconds"],
-        "steer" | "message" => &["taskId", "text"],
+        "steer" => &["taskId", "text"],
+        "message" => &["taskId", "text", "dependsOn"],
         "retry" => &["taskId", "text", "files"],
         "respond" => &["taskId", "requestId", "decision"],
         "answer" => &["taskId", "requestId", "answers", "skip"],
@@ -1330,10 +1349,16 @@ fn validate_action_input(action: &str, input: &Value) -> Result<(), String> {
             if object.contains_key("dependsOn") {
                 require_string_array(object, "dependsOn", 40, 128, true)?;
             }
+            if object.contains_key("acceptance") {
+                require_string_array(object, "acceptance", 12, 512, true)?;
+            }
             Ok(())
         }
         "get" | "cancel" | "review" => {
             require_string(object, "taskId", 128)?;
+            if object.contains_key("evidence") {
+                require_string(object, "evidence", 4_000)?;
+            }
             Ok(())
         }
         "wait" => {
@@ -1350,6 +1375,9 @@ fn validate_action_input(action: &str, input: &Value) -> Result<(), String> {
         "steer" | "message" => {
             require_string(object, "taskId", 128)?;
             require_string(object, "text", 30_000)?;
+            if object.contains_key("dependsOn") {
+                require_string_array(object, "dependsOn", 40, 128, true)?;
+            }
             Ok(())
         }
         "retry" => {
@@ -1928,6 +1956,18 @@ mod tests {
                 r#"{"taskId":"task-1","text":"Retry","files":["src"]}"#,
             ),
             ("cancel", r#"{"taskId":"task-1"}"#),
+            (
+                "review",
+                r#"{"taskId":"task-1","evidence":"npm test passed"}"#,
+            ),
+            (
+                "message",
+                r#"{"taskId":"task-1","text":"Go on","dependsOn":[]}"#,
+            ),
+            (
+                "delegate",
+                r#"{"title":"T","harness":"codex","prompt":"P","files":["src"],"acceptance":["tests pass"]}"#,
+            ),
             ("review", r#"{"taskId":"task-1"}"#),
             ("finish", "{}"),
         ];

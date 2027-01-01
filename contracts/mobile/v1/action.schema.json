@@ -1,0 +1,942 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/mobile/v1/action.schema.json",
+  "title": "Action",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{16,64}$"
+    },
+    "epoch": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+    },
+    "expectedRevision": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "op": {
+      "$ref": "#/$defs/Operation"
+    }
+  },
+  "required": [
+    "id",
+    "epoch",
+    "expectedRevision",
+    "op"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Operation": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "create"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "provider": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "prompt": {
+              "type": "string",
+              "maxLength": 48000,
+              "minLength": 1
+            },
+            "effort": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "resourceIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 4
+            },
+            "contextIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 20
+            },
+            "skillIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 20
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "provider",
+            "model",
+            "prompt"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "send"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 48000,
+              "minLength": 1
+            },
+            "resourceIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 4
+            },
+            "replyBlockId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "contextIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 20
+            },
+            "skillIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 20
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "stop"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "runId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "runId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "decide"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "decisionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "runId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "answer": {
+              "enum": [
+                "once",
+                "deny"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "decisionId",
+            "runId",
+            "answer"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "answer"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "questionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "runId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 10200,
+                "minLength": 1
+              },
+              "maxItems": 64,
+              "minItems": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "questionId",
+            "runId",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "save"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "fileId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 262144
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "fileId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "stage"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "fileIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 100,
+              "minItems": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "fileIds"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unstage"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "fileIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "maxItems": 100,
+              "minItems": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "fileIds"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "commit"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 8000,
+              "minLength": 1
+            },
+            "indexId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "message",
+            "indexId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "push"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "upstreamId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "head": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40,64}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "upstreamId",
+            "head"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "openShell"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "leaseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "leaseId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "closeShell"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "leaseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "leaseId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "steer"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "runId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 48000,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "runId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "queueEdit"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "messageId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 48000,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "messageId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "queueMove"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "messageId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "toIndex": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "messageId",
+            "toIndex"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "queueCancel"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "messageId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "messageId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "queueResume"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fork"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "blockId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "blockId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "regenerate"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "blockId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "blockId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "compact"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "rename"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "title"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "pin"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "pinned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "pinned"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "archive"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "restoreSession"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "deleteSession"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "confirmTitle": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "confirmTitle"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "updateGoal"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "goalAction": {
+              "enum": [
+                "set",
+                "pause",
+                "resume",
+                "clear"
+              ]
+            },
+            "goal": {
+              "type": "string",
+              "maxLength": 4000,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "goalAction"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "createCheckpoint"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "restoreCheckpoint"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "checkpointId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "sessionId",
+            "checkpointId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "createWorktree"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 80,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "delegate"
+            },
+            "projectId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "teammateId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+            },
+            "task": {
+              "type": "string",
+              "maxLength": 8000,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "projectId",
+            "teammateId",
+            "task"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

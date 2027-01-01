@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Clock, Gauge, Play, X } from "../../../shared/ui/icons";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Clock, ExternalLink, Gauge, Play, X } from "../../../shared/ui/icons";
 import type { UsageLimit } from "../model/session";
 import { formatUsageLimitReset } from "../model/usageLimit";
 
@@ -14,6 +15,7 @@ export function UsageLimitNotice({
   variant = "composer",
   providerName,
   modelPicker,
+  balanceUrl,
 }: {
   limit: UsageLimit;
   onResume?: () => void;
@@ -22,6 +24,7 @@ export function UsageLimitNotice({
   variant?: "composer" | "mono";
   providerName?: string;
   modelPicker?: ReactNode;
+  balanceUrl?: string;
 }) {
   const [now, setNow] = useState(Date.now);
   const waiting = limit.resetsAt != null && limit.resetsAt > now;
@@ -30,6 +33,21 @@ export function UsageLimitNotice({
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, [waiting]);
+
+  const reason = limit.outOfCredits
+    ? "credits used up"
+    : "usage limit reached";
+  const balance = balanceUrl ? (
+    <button
+      type="button"
+      title="Open your plan and balance in the browser"
+      onClick={() => void openUrl(balanceUrl).catch(() => undefined)}
+      className={BUTTON}
+    >
+      <ExternalLink className="size-3.5" />
+      Check balance
+    </button>
+  ) : null;
 
   return (
     <div
@@ -51,8 +69,8 @@ export function UsageLimitNotice({
         <Gauge className="size-3.5 shrink-0 text-warn-fg" />
         <span className="shrink-0 text-content/85">
           {providerName
-            ? `${providerName} usage limit reached`
-            : "Usage limit reached"}
+            ? `${providerName} ${reason}`
+            : `${reason[0].toUpperCase()}${reason.slice(1)}`}
         </span>
         {variant === "mono" ? null : (
           <span className="min-w-0 flex-1 truncate">
@@ -64,6 +82,7 @@ export function UsageLimitNotice({
           </span>
         )}
         {variant === "mono" ? null : modelPicker}
+        {variant === "mono" ? null : balance}
         {variant === "mono" ? null : (
           <ResumeControls
             limit={limit}
@@ -99,6 +118,7 @@ export function UsageLimitNotice({
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             {modelPicker}
+            {balance}
             <ResumeControls
               limit={limit}
               waiting={waiting}

@@ -83,7 +83,7 @@ export function MessageQueue({
   };
 
   return (
-    <div className="px-2 text-content-muted" data-message-queue>
+    <div className="px-[5px] text-content-muted" data-message-queue>
       <div
         className="chat-status-panel relative z-0 mb-1 px-3 py-2"
         data-message-queue-card
@@ -126,7 +126,7 @@ export function MessageQueue({
             </span>
           </div>
         ) : null}
-        <div className="max-h-40 overflow-y-auto">
+        <div className="-mx-1.5 max-h-40 overflow-y-auto">
           {messages.map((message, index) => {
             const sending = sendingId === message.id;
             const editing = editingId === message.id;
@@ -145,11 +145,9 @@ export function MessageQueue({
               <div
                 key={message.id}
                 data-queue-message
-                className={`flex min-h-8 items-center gap-2.5 text-[12px] ${
-                  index > 0 ? "border-t border-content/5" : ""
-                }`}
+                className="flex min-h-8 items-center gap-1 rounded-lg px-1.5 text-[12px] transition-colors hover:bg-content/[.04]"
               >
-                <ListEnd className="size-3.5 shrink-0 text-content/35" />
+                <ListEnd className="mr-1.5 size-3.5 shrink-0 text-content/35" />
                 {editing ? (
                   <>
                     <textarea
@@ -211,7 +209,7 @@ export function MessageQueue({
                           aria-label="Move queued message up"
                           disabled={!!sendingId || index === 0}
                           onClick={() => onMove(message.id, -1)}
-                          className="grid size-6 shrink-0 place-items-center rounded-md hover:bg-content/10 disabled:opacity-30"
+                          className="queue-action grid size-6 shrink-0 place-items-center rounded-md text-content/50 transition-[color,background-color,opacity] hover:bg-content/8 hover:text-content disabled:opacity-30"
                         >
                           <ChevronUp className="size-3.5" />
                         </button>
@@ -222,7 +220,7 @@ export function MessageQueue({
                             !!sendingId || index === messages.length - 1
                           }
                           onClick={() => onMove(message.id, 1)}
-                          className="grid size-6 shrink-0 place-items-center rounded-md hover:bg-content/10 disabled:opacity-30"
+                          className="queue-action grid size-6 shrink-0 place-items-center rounded-md text-content/50 transition-[color,background-color,opacity] hover:bg-content/8 hover:text-content disabled:opacity-30"
                         >
                           <ChevronDown className="size-3.5" />
                         </button>
@@ -235,7 +233,7 @@ export function MessageQueue({
                         aria-label="Restore queued message to composer"
                         disabled={sending}
                         onClick={() => onRestore(message.id)}
-                        className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
+                        className="queue-action grid size-6 shrink-0 place-items-center rounded-md text-content/50 transition-[color,background-color,opacity] hover:bg-content/8 hover:text-content disabled:opacity-30"
                       >
                         <Undo2 className="size-3.5" />
                       </button>
@@ -246,7 +244,7 @@ export function MessageQueue({
                       aria-label="Edit queued message"
                       disabled={sending || !!message.monoSessionCompletion}
                       onClick={() => startEdit(message)}
-                      className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
+                      className="queue-action grid size-6 shrink-0 place-items-center rounded-md text-content/50 transition-[color,background-color,opacity] hover:bg-content/8 hover:text-content disabled:opacity-30"
                     >
                       <Pencil className="size-3.5" />
                     </button>
@@ -256,7 +254,7 @@ export function MessageQueue({
                       aria-label="Remove queued message"
                       disabled={sending}
                       onClick={() => onDelete?.(message.id)}
-                      className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
+                      className="queue-action grid size-6 shrink-0 place-items-center rounded-md text-content/50 transition-[color,background-color,opacity] hover:bg-content/8 hover:text-content disabled:opacity-30"
                     >
                       <Trash2 className="size-3.5" />
                     </button>

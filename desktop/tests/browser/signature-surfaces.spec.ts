@@ -11,6 +11,13 @@ async function apply(page: Page, mode: "dark" | "light") {
     appearance.applyThemePreference(mode);
     library.activate("signature");
     await document.fonts.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((item) => item instanceof CSSTransition)
+        .map((item) => item.finished),
+    );
   }, mode);
   await expect(page.locator("html")).toHaveAttribute(
     "data-design",

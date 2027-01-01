@@ -1405,7 +1405,7 @@ fn index_orchestration(conn: &Connection, lead: &str, run: &Value) -> rusqlite::
         remember_worker(conn, id, lead)?;
         summaries.push(serde_json::json!({
             "sessionId": id, "title": task["title"], "harness": task["harness"],
-            "model": task["model"], "status": task["status"],
+            "model": task["model"], "status": task["status"], "accepted": task["accepted"],
         }));
     }
     let summary = serde_json::json!({ "status": run["status"], "tasks": summaries });

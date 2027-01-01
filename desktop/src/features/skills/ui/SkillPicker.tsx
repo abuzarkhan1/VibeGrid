@@ -77,15 +77,24 @@ export function SkillPicker({
             onPick={onPick}
           />
           {showCreate ? (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onStartCreate}
-              className="flex w-full items-center gap-2 border-t border-stroke px-2.5 py-2 text-left text-[12px] text-content/70 hover:bg-content/10 hover:text-content"
-            >
-              <Plus className="size-3.5 shrink-0" strokeWidth={1.75} />
-              New skill
-            </button>
+            <div className="flex items-center gap-3 border-t border-stroke p-1 pr-3 text-[11px] text-content-muted">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onStartCreate}
+                className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[12px] text-content/70 transition-colors hover:bg-content/8 hover:text-content"
+              >
+                <Plus className="size-3.5 shrink-0" strokeWidth={1.75} />
+                New skill
+              </button>
+              <span aria-hidden className="composer-menu-keys">
+                <kbd>↑</kbd>
+                <kbd>↓</kbd> Move
+              </span>
+              <span aria-hidden className="composer-menu-keys">
+                <kbd>↵</kbd> Use
+              </span>
+            </div>
           ) : null}
         </>
       )}
@@ -157,6 +166,11 @@ function SkillList({
     >
       {skills.map((skill, index) => {
         const highlighted = index === active;
+        const hint =
+          skill.kind === "native"
+            ? skill.inputHint ||
+              skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")
+            : undefined;
         return (
           <button
             key={`${skill.kind}:${skill.source}:${skill.invocation}`}
@@ -167,30 +181,23 @@ function SkillList({
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => onRowEnter(index)}
             onClick={() => onPick(skill)}
-            className={`flex w-full rounded-md px-2 text-left ${
-              compact ? "h-8 items-center" : "flex-col gap-0.5 py-1.5"
-            } ${
-              highlighted ? "bg-content/10 text-content" : "text-content"
+            title={compact ? undefined : skill.description || undefined}
+            className={`flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-content ${
+              highlighted ? "bg-content/10" : ""
             }`}
           >
-            <span className="flex min-w-0 w-full items-baseline gap-2">
-              <span className="truncate text-[13px]">
-                /{skill.invocation}
-              </span>
-              <span className="shrink-0 text-[10px] uppercase tracking-wide text-content-muted">
-                {scopeLabel(skill)}
-              </span>
+            <span className="max-w-[60%] shrink-0 truncate text-[13px] font-medium">
+              /{skill.invocation}
             </span>
-            {!compact && skill.description ? (
-              <span className="line-clamp-2 text-[11px] leading-4 text-content-muted">
+            {compact ? null : (
+              <span className="min-w-0 flex-1 truncate text-[12px] text-content-muted">
+                {hint ? <span className="mr-2 text-content-muted">{hint}</span> : null}
                 {skill.description}
               </span>
-            ) : null}
-            {!compact && skill.kind === "native" && (skill.inputHint || skill.subcommands?.length) ? (
-              <span className="line-clamp-2 text-[11px] text-content/40">
-                {skill.inputHint || skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")}
-              </span>
-            ) : null}
+            )}
+            <span className="ml-auto max-w-[30%] shrink-0 truncate text-[11px] text-content-muted">
+              {scopeLabel(skill)}
+            </span>
           </button>
         );
       })}
@@ -342,8 +349,8 @@ function scopeLabel(skill: Skill): string {
   if (skill.kind === "native") {
     return skill.origin ? `${skill.source} · ${skill.origin}` : skill.source;
   }
-  if (skill.kind === "builtin") return "vibegrid";
-  if (skill.scope === "user") return "personal";
+  if (skill.kind === "builtin") return "VibeGrid";
+  if (skill.scope === "user") return "Personal";
   if (skill.source !== "agents" && skill.source !== "vibegrid") return skill.source;
-  return "project";
+  return "Project";
 }

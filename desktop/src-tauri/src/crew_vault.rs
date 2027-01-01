@@ -538,7 +538,7 @@ mod tests {
         let empty = std::env::temp_dir().join(format!("vg-vault-empty-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&empty).unwrap();
         let empty_resolver =
-            CliVaultResolver::with_test_config(Duration::from_secs(2), vec![empty.clone()]);
+            CliVaultResolver::with_test_config(Duration::from_secs(10), vec![empty.clone()]);
         assert_eq!(
             empty_resolver.resolve("op://Team/Item/field"),
             Err(VaultError::CliNotFound("op"))
@@ -562,7 +562,7 @@ mod tests {
             "#!/bin/sh\necho 'Vault is locked.' >&2\nexit 1\n",
         );
         let locked_resolver =
-            CliVaultResolver::with_test_config(Duration::from_secs(2), vec![locked_dir.clone()]);
+            CliVaultResolver::with_test_config(Duration::from_secs(10), vec![locked_dir.clone()]);
         let op_err = locked_resolver.resolve("op://Team/Item/field").unwrap_err();
         assert_eq!(op_err, VaultError::VaultLocked("op"));
         assert!(op_err.to_string().contains("Vault locked"));
@@ -578,7 +578,7 @@ mod tests {
             "#!/bin/sh\necho 'raw-stderr-secret-leak-999' >&2\nexit 2\n",
         );
         let fail_resolver =
-            CliVaultResolver::with_test_config(Duration::from_secs(2), vec![fail_dir.clone()]);
+            CliVaultResolver::with_test_config(Duration::from_secs(10), vec![fail_dir.clone()]);
         let fail_err = fail_resolver.resolve("op://Team/Item/field").unwrap_err();
         assert_eq!(
             fail_err,

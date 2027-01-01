@@ -42,7 +42,7 @@ test("settings pages share a header and keep controls inside the applied theme",
   await page.getByRole("menuitem", { name: /All settings/ }).click();
   const nav = page.locator(".settings-nav");
   const panel = page.locator("[data-app-settings]");
-  const sections = nav.getByRole("button");
+  const sections = nav.locator("button:not([aria-label^='Profile,'])");
   await expect(nav).toBeVisible();
   const count = await sections.count();
   expect(count).toBeGreaterThan(10);

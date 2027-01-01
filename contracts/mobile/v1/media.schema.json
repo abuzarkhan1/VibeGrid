@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/mobile/v1/media.schema.json",
+  "title": "Media",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/OpenUpload"
+    },
+    {
+      "$ref": "#/$defs/UploadSlot"
+    },
+    {
+      "$ref": "#/$defs/UploadPart"
+    },
+    {
+      "$ref": "#/$defs/FinishUpload"
+    },
+    {
+      "$ref": "#/$defs/Resource"
+    }
+  ],
+  "$defs": {
+    "OpenUpload": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10485760
+        }
+      },
+      "required": [
+        "projectId",
+        "name",
+        "mimeType",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "UploadSlot": {
+      "type": "object",
+      "properties": {
+        "uploadId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "partSize": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expiresAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "uploadId",
+        "partSize",
+        "parts",
+        "expiresAt"
+      ],
+      "additionalProperties": true
+    },
+    "UploadPart": {
+      "type": "object",
+      "properties": {
+        "received": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "received"
+      ],
+      "additionalProperties": true
+    },
+    "FinishUpload": {
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "Resource": {
+      "type": "object",
+      "properties": {
+        "resourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "resourceId",
+        "name",
+        "mimeType",
+        "size"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

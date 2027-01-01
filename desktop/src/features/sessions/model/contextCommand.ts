@@ -7,6 +7,7 @@ import {
   type ContextUsage,
   type ContextWarningLevel,
 } from "./contextUsage";
+import { addCredits } from "./credits";
 import type { Block } from "./session";
 
 export const CONTEXT_COMMAND: BuiltinSkill = {
@@ -37,6 +38,7 @@ export type SessionContextSummary = {
   recordedCacheReadTokens: number;
   recordedCacheWriteTokens: number;
   recordedCostUsd: number;
+  recordedCredits: number;
   hasRecordedMetrics: boolean;
   windowLabel: string;
 };
@@ -61,6 +63,7 @@ export function summarizeSessionContextUsage(input: {
   let recordedCacheReadTokens = 0;
   let recordedCacheWriteTokens = 0;
   let recordedCostUsd = 0;
+  let recordedCredits = 0;
   let hasRecordedMetrics = false;
 
   for (const block of blocks) {
@@ -88,6 +91,9 @@ export function summarizeSessionContextUsage(input: {
         if (metrics.reportedCostUsd != null && Number.isFinite(metrics.reportedCostUsd)) {
           recordedCostUsd += metrics.reportedCostUsd;
           hasRecordedMetrics = true;
+        }
+        if (metrics.credits != null) {
+          recordedCredits = addCredits(recordedCredits, metrics.credits);
         }
       }
     } else if (block.role === "assistant") {
@@ -121,6 +127,7 @@ export function summarizeSessionContextUsage(input: {
     recordedCacheReadTokens,
     recordedCacheWriteTokens,
     recordedCostUsd,
+    recordedCredits,
     hasRecordedMetrics,
     windowLabel,
   };

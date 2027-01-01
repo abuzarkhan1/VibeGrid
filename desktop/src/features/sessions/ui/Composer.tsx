@@ -1,10 +1,9 @@
 import { useSignatureDesign } from "../../themes/signature/effects";
 import { signatureFeedback } from "../../themes/signature/feedback";
 import { designStyle, useComposerDesign } from "../model/composerDesign";
-import { ComposerDesigner, FormatBar } from "./ComposerDesigner";
+import { FormatBar } from "./FormatBar";
 import { isOwnChatWorkspace } from "../model/chatWorkspace";
 import {
-  ArrowUp,
   MessageSquare,
   Mic,
   Play,
@@ -14,6 +13,7 @@ import {
   StickyNote,
   Undo2,
   X,
+  SendArrow,
 } from "../../../shared/ui/icons";
 import {
   useCallback,
@@ -184,6 +184,7 @@ import {
 import { ComposerPeekPet } from "./CompanionPet";
 import { useComposerSkills } from "./useComposerSkills";
 import { UsageLimitNotice } from "./UsageLimitNotice";
+import { creditBalanceUrl } from "../model/credits";
 import { RateLimitWarningNotice } from "./RateLimitWarningNotice";
 import { ContextWarningNotice } from "./ContextWarning";
 import { rateLimitWarningKey } from "../model/rateLimitWarning";
@@ -390,6 +391,8 @@ type Props = {
   onEditingLastTurnChange?: (editing: boolean) => void;
   children?: ReactNode;
 };
+
+const ORBIT_TAIL = [24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2];
 
 function ToolButton({
   active,
@@ -666,11 +669,7 @@ export function Composer({
     loadNotesEnabled,
     () => true,
   );
-  const editor = useComposerDesign();
-  const { design, setPreview } = editor;
-  useEffect(() => {
-    if (!enabled || disabled) setPreview(null);
-  }, [enabled, disabled, setPreview]);
+  const design = useComposerDesign();
   const storedModelControls = useSyncExternalStore(
     subscribeModelControls,
     loadModelControls,
@@ -1334,6 +1333,13 @@ export function Composer({
     if (!highlight) return;
     highlight.scrollTop = el.scrollTop;
     highlight.scrollLeft = el.scrollLeft;
+    const field = el.parentElement;
+    if (!field) return;
+    field.toggleAttribute("data-more-above", el.scrollTop > 1);
+    field.toggleAttribute(
+      "data-more-below",
+      el.scrollHeight - el.clientHeight - el.scrollTop > 1,
+    );
   }, []);
 
   useLayoutEffect(() => {
@@ -1585,7 +1591,7 @@ export function Composer({
       return;
     if (
       document.querySelector(
-        "[data-model-picker], [data-access-picker], [data-model-settings], [data-file-picker], [data-branch-picker], [data-composer-designer]",
+        "[data-model-picker], [data-access-picker], [data-model-settings], [data-file-picker], [data-branch-picker]",
       )
     )
       return;
@@ -2368,7 +2374,7 @@ export function Composer({
   };
 
   const onComposerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (disabled || editor.preview) return;
+    if (disabled) return;
     if (
       !draftWorkspace ||
       !onWorkspaceModeChange ||
@@ -2479,7 +2485,7 @@ export function Composer({
     });
   };
 
-  const fieldPadding = "pt-3.5 pb-1.5";
+  const fieldPadding = "pt-3.5 pb-2.5";
   const enhanceSplit = splitEnhanceDraft(draft);
   const enhanceCards = !!inboxCard || !!noteCard || !!handoffCard;
   const enhanceBusy = promptEnhance.status === "enhancing";
@@ -2574,7 +2580,7 @@ export function Composer({
   );
   const chips =
     attachments.length > 0 ? (
-      <div className="cd-chips flex flex-wrap gap-1.5 px-3 pt-2">
+      <div className="cd-chips flex flex-wrap gap-2 px-4 pt-3.5">
         {attachments.map((file) => (
           <AttachmentChip
             key={file.id}
@@ -2587,7 +2593,7 @@ export function Composer({
   const workspaceBar = hideTopBar ? null : (
     <div
       data-composer-workspace
-      className="flex min-w-0 items-center gap-2.5 overflow-hidden px-2.5 pt-1.5 text-ui-xs text-content-muted"
+      className="flex min-w-0 items-center gap-3 overflow-hidden px-4 pt-2 text-ui-xs text-content-muted"
     >
       {!remote && !hideProjectPicker ? (
         <CwdPicker
@@ -2697,6 +2703,7 @@ export function Composer({
           onResume={onUsageLimitResume}
           onResumeAtReset={onUsageLimitResumeAtReset}
           onDismiss={onUsageLimitDismiss}
+          balanceUrl={creditBalanceUrl(harness)}
           modelPicker={
             onUsageLimitAccountChange ? (
               <UsageLimitAccountPicker
@@ -2747,7 +2754,13 @@ export function Composer({
           state={inlineTheme.state}
           dismiss={inlineTheme.dismiss}
           activeCommand={themeInput !== null}
+          refinable={themeInput !== null || !draft.trim()}
           retry={(local) => submit(ref.current?.value ?? "", local)}
+          refine={() => {
+            if (themeInput === null)
+              restoreDraft("/theme ", attachmentsRef.current);
+            requestAnimationFrame(() => ref.current?.focus());
+          }}
         />
       )}
       <MessageQueue
@@ -2767,7 +2780,7 @@ export function Composer({
       />
       <div className="relative overflow-visible">
         {historySearchOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`composer-menu absolute bottom-full z-30 mb-1.5 ${compact ? "inset-x-0" : "inset-x-[5px]"}`}>
             <PromptHistoryPicker
               matches={historyMatches}
               query={historyQuery}
@@ -2794,7 +2807,7 @@ export function Composer({
             />
           </div>
         ) : contextInspectorOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`composer-menu absolute bottom-full z-30 mb-1.5 ${compact ? "inset-x-0" : "inset-x-[5px]"}`}>
             <ContextInspector
               harness={harness}
               model={model}
@@ -2811,7 +2824,7 @@ export function Composer({
             />
           </div>
         ) : mcpPickerOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`composer-menu absolute bottom-full z-30 mb-1.5 ${compact ? "inset-x-0" : "inset-x-[5px]"}`}>
             <McpServerPicker
               connections={mcpConnections}
               harness={harness}
@@ -2869,7 +2882,7 @@ export function Composer({
             />
           </div>
         ) : sessionFolderOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`composer-menu absolute bottom-full z-30 mb-1.5 ${compact ? "inset-x-0" : "inset-x-[5px]"}`}>
             <SessionFolderPicker
               folders={sessionFolders}
               onPick={(target) => {
@@ -2898,7 +2911,7 @@ export function Composer({
             />
           </div>
         ) : skillPickerOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`composer-menu absolute bottom-full z-30 mb-1.5 ${compact ? "inset-x-0" : "inset-x-[5px]"}`}>
             <SkillPicker
               skills={rankedSkills}
               query={slash?.query ?? ""}
@@ -2957,7 +2970,7 @@ export function Composer({
           </div>
         ) : null}
         {mentionOpen && !pickerOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`composer-menu absolute bottom-full z-30 mb-1.5 ${compact ? "inset-x-0" : "inset-x-[5px]"}`}>
             <FileMentionPicker
               files={rankedFiles}
               query={mention?.query ?? ""}
@@ -2977,7 +2990,7 @@ export function Composer({
           data-composer-shell={compact || questionPill ? undefined : ""}
           className="relative"
         >
-          {showWinterFrost && !shell ? <ComposerPeekPet paused={!enabled} /> : null}
+          {showWinterFrost && !shell && !queuedMessages?.length ? <ComposerPeekPet paused={!enabled} /> : null}
           <div
             ref={boxRef}
             data-composer-box
@@ -3024,11 +3037,14 @@ export function Composer({
                   </linearGradient>
                 </defs>
                 <g style={{ "--orbit-paint": `url(#${orbitId})` } as CSSProperties}>
-                  <rect pathLength="100" strokeDasharray="20 80" opacity=".08" />
-                  <rect pathLength="100" strokeDasharray="16 84" opacity=".14" />
-                  <rect pathLength="100" strokeDasharray="12 88" opacity=".25" />
-                  <rect pathLength="100" strokeDasharray="8 92" opacity=".48" />
-                  <rect pathLength="100" strokeDasharray="4 96" />
+                  {ORBIT_TAIL.map((length) => (
+                    <rect
+                      key={length}
+                      pathLength="100"
+                      strokeDasharray={`${length} ${100 - length}`}
+                      opacity=".13"
+                    />
+                  ))}
                 </g>
               </svg>
             ) : null}
@@ -3052,17 +3068,19 @@ export function Composer({
             ) : null}
             <div
               data-composer-body
+              data-has-draft={hasValue || undefined}
               data-cd-toolbar={design.toolbar}
               className={questionPill ? "hidden" : "relative z-1"}
             >
               {fileDrag ? (
-                <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[inherit] bg-accent/8 text-ui-sm text-content/70">
+                <div className="composer-drop pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 text-ui-sm font-medium text-content">
+                  <Plus className="size-4" strokeWidth={1.75} />
                   Drop files to attach
                 </div>
               ) : null}
             {design.attachments === "Above" ? chips : null}
             {pasteError ? (
-              <p role="alert" className="px-3 pt-2 text-xs text-state-danger">
+              <p role="alert" className="composer-note px-4 pt-3 text-ui-xs text-state-danger">
                 {pasteError}
               </p>
             ) : null}
@@ -3083,7 +3101,7 @@ export function Composer({
             ) : null}
 
             {restoreOriginalVisible ? (
-              <div className="flex items-center gap-1.5 px-3 pt-1.5">
+              <div className="composer-note flex items-center gap-2 px-4 pt-3">
                 <button
                   type="button"
                   data-composer-restore-original
@@ -3104,7 +3122,7 @@ export function Composer({
 
             {themeInput === "" && !skillPickerOpen && !attachments.length && (
               <div className="px-4 pt-2 text-ui-xs text-content-muted">
-                Describe a theme or attach reference images
+                Name a palette, describe a mood or attach an image. To adjust your theme, say “warmer” or “darker”.
               </div>
             )}
             {design.formatting && <FormatBar field={ref} disabled={!!disabled} />}
@@ -3223,14 +3241,14 @@ export function Composer({
             {promptEnhance.error ? (
               <p
                 role="alert"
-                className="flex items-center gap-1 px-3 pb-1 text-ui-xs text-state-danger"
+                className="composer-note flex items-center gap-1.5 px-4 pb-1.5 text-ui-xs text-state-danger"
               >
                 <span className="min-w-0 flex-1">{promptEnhance.error}</span>
                 <button
                   type="button"
                   onClick={promptEnhance.clearError}
                   aria-label="Dismiss prompt enhancement error"
-                  className="grid size-4 place-items-center rounded text-state-danger/70 hover:text-state-danger"
+                  className="grid size-5 shrink-0 place-items-center rounded-full text-state-danger/70 transition-colors hover:bg-state-danger/10 hover:text-state-danger"
                 >
                   <X className="size-3" />
                 </button>
@@ -3240,14 +3258,14 @@ export function Composer({
             {dictation.error ? (
               <p
                 role="alert"
-                className="flex items-center gap-1 px-3 pb-1 text-ui-xs text-state-danger"
+                className="composer-note flex items-center gap-1.5 px-4 pb-1.5 text-ui-xs text-state-danger"
               >
                 <span className="min-w-0 flex-1">{dictation.error}</span>
                 <button
                   type="button"
                   onClick={dictation.clearError}
                   aria-label="Dismiss dictation error"
-                  className="grid size-4 place-items-center rounded text-state-danger/70 hover:text-state-danger"
+                  className="grid size-5 shrink-0 place-items-center rounded-full text-state-danger/70 transition-colors hover:bg-state-danger/10 hover:text-state-danger"
                 >
                   <X className="size-3" />
                 </button>
@@ -3255,7 +3273,7 @@ export function Composer({
             ) : dictation.status !== "idle" ? (
               <p
                 role="status"
-                className="flex items-center gap-1.5 px-3 pb-1 text-ui-xs text-content-muted"
+                className="composer-note flex items-center gap-2 px-4 pb-1.5 text-ui-xs text-content-muted"
               >
                 <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-state-danger" />
                 <span className="min-w-0 truncate">
@@ -3269,7 +3287,7 @@ export function Composer({
               </p>
             ) : null}
 
-            <div className="cd-toolbar flex items-center gap-1 px-3 pt-1 pb-2.5">
+            <div className="cd-toolbar flex items-center gap-1 px-2 pt-1 pb-2">
               {quickTools("Left")}
               <div
                 className="composer-toolbar flex min-w-0 flex-1 items-center"
@@ -3372,9 +3390,6 @@ export function Composer({
               ) : null}
               <div className="cd-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                 {quickTools("Right")}
-                {!compact && !disabled ? (
-                  <ComposerDesigner editor={editor} field={ref} box={boxRef} />
-                ) : null}
                 <ComposerAction
                   busy={busy}
                   disabled={disabled}
@@ -3606,65 +3621,41 @@ export function ComposerAction({
     }
     onResume?.();
   };
-  if (disabled) {
-    return (
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        disabled
-        className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full disabled:cursor-default"
-      >
-        <ArrowUp className="size-3.5" strokeWidth={2.1} />
-      </button>
-    );
-  }
-  if (busy) {
-    return hasValue && allowBusySubmit ? (
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        onClick={onSend}
-        className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full"
-      >
-        <ArrowUp className="size-3.5" strokeWidth={2.1} />
-      </button>
-    ) : (
-      <button
-        type="button"
-        title="Stop"
-        aria-label="Stop"
-        onClick={onStop}
-        className="composer-stop grid size-7.5 shrink-0 place-items-center rounded-full"
-      >
-        <Square className="size-2.5 fill-current rounded-[2px]" strokeWidth={0} />
-      </button>
-    );
-  }
-  if (onResume && !hasValue) {
-    return (
-      <button
-        type="button"
-        title="Resume task"
-        aria-label="Resume task"
-        onClick={onResumeClick}
-        className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full"
-      >
-        <Play className="size-3.5 fill-current" strokeWidth={0} />
-      </button>
-    );
-  }
+  const showResume = !disabled && !busy && !hasValue && !!onResume;
+  const kind =
+    showStop && !disabled ? "stop" : showResume ? "resume" : "send";
+  const title =
+    kind === "stop" ? "Stop" : kind === "resume" ? "Resume task" : label;
   return (
     <button
       type="button"
-      title={label}
-      aria-label={label}
-      disabled={!hasValue}
-      onClick={onSend}
-      className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full disabled:cursor-default"
+      title={title}
+      aria-label={title}
+      disabled={disabled || (kind === "send" && !hasValue)}
+      onClick={
+        kind === "stop" ? onStop : kind === "resume" ? onResumeClick : onSend
+      }
+      className={`${kind === "stop" ? "composer-stop" : "composer-send primary-action"} grid size-7.5 shrink-0 place-items-center rounded-full ${kind === "send" ? "disabled:cursor-default" : ""}`}
     >
-      <ArrowUp className="size-3.5" strokeWidth={2.1} />
+      {kind === "stop" ? (
+        <Square
+          key="stop"
+          className="composer-glyph size-2.5 fill-current rounded-[2px]"
+          strokeWidth={0}
+        />
+      ) : kind === "resume" ? (
+        <Play
+          key="resume"
+          className="composer-glyph size-3.5 fill-current"
+          strokeWidth={0}
+        />
+      ) : (
+        <SendArrow
+          key="send"
+          className="composer-glyph size-3.5"
+          strokeWidth={2.1}
+        />
+      )}
     </button>
   );
 }

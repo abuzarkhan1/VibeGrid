@@ -17,6 +17,7 @@ const BINARY_BY_PROVIDER: Record<HarnessId, string> = {
   minimax: "mcode",
   alysis: "alysis",
   stepcode: "step",
+  codebuddy: "codebuddy",
 };
 
 const RESERVED_COMMANDS = new Set<string>([

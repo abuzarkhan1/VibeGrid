@@ -1,0 +1,16 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: normal
+- tapOn:
+    id: "Home.session.fixture"
+- tapOn: "Add to message"
+- tapOn: "Photos.*"
+- extendedWaitUntil:
+    visible: "Remove cart-total.png"
+    timeout: 10000
+- tapOn: "Remove cart-total.png"
+- assertNotVisible: "Remove cart-total.png"
+- assertVisible: "Desktop calls 0"

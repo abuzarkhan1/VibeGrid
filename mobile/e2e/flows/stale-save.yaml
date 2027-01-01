@@ -1,0 +1,27 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: fileChanged
+- tapOn:
+    id: "Tab.ProjectsTab"
+- tapOn:
+    id: "Projects.p-shop"
+- scrollUntilVisible:
+    element: "Files"
+- tapOn: "Files"
+- tapOn: "README.md"
+- tapOn:
+    id: "Reader.edit"
+- tapOn:
+    id: "Editor.text"
+- inputText: "Mine "
+- tapOn:
+    id: "Editor.review"
+- tapOn:
+    id: "Editor.save"
+- extendedWaitUntil:
+    visible: "This file changed on your computer"
+    timeout: 10000
+- assertVisible: "Copy my version"

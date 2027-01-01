@@ -1,4 +1,15 @@
 import type { ThemeInput } from "@streamdown/code";
+import {
+  adjust,
+  contrast,
+  fromLch,
+  isHex,
+  mix,
+  readable,
+  toLch,
+} from "./color";
+
+export { contrast, hex, HEX, isHex, mix } from "./color";
 
 export const effects = ["dots", "rain", "ascii", "none"] as const;
 export type Effect = (typeof effects)[number];
@@ -8,11 +19,17 @@ export type Scene = {
   density: number;
   opacity: number;
 };
-export type Design = {
-  name: string;
+export type Colors = {
+  background: string;
+  text: string;
   accent: string;
   secondary: string;
-  base: string;
+  syntax: Partial<Record<Role, string>>;
+};
+export type Design = {
+  name: string;
+  appearance: Mode | "auto";
+  colors: Record<Mode, Colors>;
   wallpapers: { home: Scene; chat: Scene };
 };
 export type Mode = "light" | "dark";
@@ -32,71 +49,77 @@ export const syntaxRoles = {
   meta: ["meta.preprocessor", "punctuation"],
   invalid: ["invalid"],
 };
-type Role = keyof typeof syntaxRoles;
-const roles = Object.keys(syntaxRoles) as Role[];
-export const HEX = /^#[a-f0-9]{6}$/i;
-export const isHex = (value: unknown): value is string =>
-  typeof value === "string" && HEX.test(value);
-const rgb = (c: string) =>
-  [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-export function hex(values: number[]) {
-  return (
-    "#" +
-    values.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")
-  );
+export type Role = keyof typeof syntaxRoles;
+export const roles = Object.keys(syntaxRoles) as Role[];
+export function normalizeBackground(color: string, mode: Mode) {
+  const { l, c } = toLch(color);
+  if (mode === "dark" ? l <= 0.36 && c <= 0.12 : l >= 0.9 && c <= 0.07)
+    return color.toLowerCase();
+  return mode === "dark"
+    ? adjust(color, ({ l, c }) => ({
+        l: Math.min(l, 0.36),
+        c: Math.min(c, 0.12),
+      }))
+    : adjust(color, ({ l, c }) => ({
+        l: Math.max(l, 0.9),
+        c: Math.min(c, 0.07),
+      }));
 }
-export function mix(a: string, b: string, t: number) {
-  const end = rgb(b);
-  return hex(rgb(a).map((v, i) => v + (end[i] - v) * t));
-}
-function luminance(c: string) {
-  const [r, g, b] = rgb(c)
-    .map((v) => v / 255)
-    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-export function contrast(a: string, b: string) {
-  const x = luminance(a) + 0.05,
-    y = luminance(b) + 0.05;
-  return Math.max(x, y) / Math.min(x, y);
-}
-function palette(d: Design, mode: Mode) {
-  const dark = mode === "dark",
-    paper = dark ? "#090a0d" : "#ffffff",
-    ink = dark ? "#ffffff" : "#090a0d";
-  const bg = mix(paper, d.base, dark ? 0.09 : 0.055);
-  const surface = mix(bg, ink, dark ? 0.058 : 0.038);
-  const raised = mix(bg, ink, dark ? 0.1 : 0.073);
-  const text = mix(ink, d.base, 0.09);
-  const selection = mix(bg, d.accent, dark ? 0.17 : 0.12);
-  const readable = (color: string) => {
-    for (let i = 0; i < 20; i++) {
-      const result = mix(color, ink, i / 20);
-      if (
-        [raised, selection, bg, surface].every(
-          (v) => contrast(result, v) >= 4.55,
-        )
-      )
-        return result;
-    }
-    return ink;
+export function deriveColors(
+  source: Pick<Colors, "background" | "accent" | "secondary">,
+  mode: Mode,
+): Colors {
+  const dark = mode === "dark";
+  const tint = toLch(source.background);
+  const hue = tint.c > 0.006 ? tint : toLch(source.accent);
+  const background = fromLch({
+    l: dark ? 0.205 : 0.977,
+    c: Math.min(hue.c, dark ? 0.03 : 0.014),
+    h: hue.h,
+  });
+  return {
+    background,
+    text: fromLch({
+      l: dark ? 0.94 : 0.24,
+      c: Math.min(hue.c, 0.014),
+      h: hue.h,
+    }),
+    accent: source.accent,
+    secondary: source.secondary,
+    syntax: {},
   };
-  const accent = readable(d.accent);
-  const muted = readable(mix(text, bg, 0.33));
-  const colors = [
-    d.accent,
-    d.secondary,
-    mix(d.accent, "#6ccfea", 0.58),
-    mix(d.secondary, "#58bd83", 0.6),
-    mix(d.secondary, "#ec9144", 0.68),
+}
+function palette(colors: Colors, mode: Mode) {
+  const dark = mode === "dark";
+  const bg = normalizeBackground(colors.background, mode);
+  const lift = (amount: number, floor: number) =>
+    adjust(bg, ({ l, c }) =>
+      dark
+        ? { l: Math.max(l + amount, floor) }
+        : { l: l - amount * 0.72, c: c * 1.1 },
+    );
+  const surface = lift(0.035, 0.17);
+  const raised = lift(0.075, 0.225);
+  const selection = mix(bg, colors.accent, dark ? 0.2 : 0.14);
+  const backgrounds = [bg, surface, raised, selection];
+  const safe = (color: string) => readable(color, backgrounds, dark);
+  const text = safe(colors.text);
+  const accent = safe(colors.accent);
+  const muted = safe(mix(text, bg, 0.34));
+  const derived = [
+    colors.accent,
+    colors.secondary,
+    mix(colors.accent, "#6ccfea", 0.58),
+    mix(colors.secondary, "#58bd83", 0.6),
+    mix(colors.secondary, "#ec9144", 0.68),
     muted,
-    mix(text, d.accent, 0.55),
-    d.accent,
-    mix(d.secondary, text, 0.4),
+    mix(text, colors.accent, 0.55),
+    colors.syntax.keyword ?? colors.accent,
+    mix(colors.secondary, text, 0.4),
     "#dc4050",
   ];
   const syntax = Object.fromEntries(
-    roles.map((r, i) => [r, readable(colors[i])]),
+    roles.map((r, i) => [r, safe(colors.syntax[r] ?? derived[i])]),
   ) as Record<Role, string>;
   return {
     bg,
@@ -111,17 +134,24 @@ function palette(d: Design, mode: Mode) {
       contrast(accent, "#ffffff") > contrast(accent, "#000000")
         ? "#ffffff"
         : "#000000",
-    danger: readable("#dc4050"),
-    success: readable("#18885c"),
-    warning: readable("#c67c11"),
-    foreground: readable(d.secondary),
+    danger: safe("#dc4050"),
+    success: safe("#18885c"),
+    warning: safe("#c67c11"),
+    foreground: safe(colors.secondary),
   };
 }
-export const starter: Design = {
-  name: "Monsoon",
+const starterSource = {
+  background: "#284566",
   accent: "#23b6ae",
   secondary: "#a684ee",
-  base: "#284566",
+};
+export const starter: Design = {
+  name: "Monsoon",
+  appearance: "auto",
+  colors: {
+    light: deriveColors(starterSource, "light"),
+    dark: deriveColors(starterSource, "dark"),
+  },
   wallpapers: {
     home: { effect: "rain", speed: 45, density: 55, opacity: 35 },
     chat: { effect: "dots", speed: 22, density: 30, opacity: 12 },
@@ -132,26 +162,50 @@ export const validName = (s: unknown): s is string =>
   s.trim().length > 0 &&
   s.length <= 64 &&
   !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(s);
+const appearances: readonly unknown[] = ["light", "dark", "auto"];
+function cleanColors(value: Colors | undefined): Colors {
+  const main = [value?.background, value?.text, value?.accent, value?.secondary];
+  const given = Object.entries(value?.syntax ?? {});
+  if (
+    !value ||
+    !main.every(isHex) ||
+    !given.every(([role, color]) => Object.prototype.hasOwnProperty.call(syntaxRoles, role) && isHex(color))
+  )
+    throw Error("Enter a theme name and valid colors.");
+  return {
+    background: value.background,
+    text: value.text,
+    accent: value.accent,
+    secondary: value.secondary,
+    syntax: Object.fromEntries(given),
+  };
+}
 export function buildTheme(
   d: Design,
   id: string = crypto.randomUUID(),
   revision = 1,
   seed = Math.floor(Math.random() * 2147483647),
 ) {
-  const { name, accent, base, secondary, wallpapers } = d;
-  if (!validName(name) || ![accent, secondary, base].every(isHex))
+  const { name, appearance, wallpapers } = d;
+  if (!validName(name) || !appearances.includes(appearance))
     throw Error("Enter a theme name and valid colors.");
+  const colors = {
+    light: cleanColors(d.colors?.light),
+    dark: cleanColors(d.colors?.dark),
+  };
   return {
     schemaVersion: 1,
     id,
     revision,
     seed,
     name: name.trim(),
-    accent,
-    base,
-    secondary,
+    appearance,
+    colors,
     wallpapers,
-    variants: { light: palette(d, "light"), dark: palette(d, "dark") },
+    variants: {
+      light: palette(colors.light, "light"),
+      dark: palette(colors.dark, "dark"),
+    },
   };
 }
 export type Theme = ReturnType<typeof buildTheme>;
@@ -174,6 +228,63 @@ function sameShape(a: unknown, b: unknown): boolean {
         sameShape(v, (b as Record<string, unknown>)[k]),
     )
   );
+}
+function sameColors(stored: unknown, built: unknown): boolean {
+  if (typeof built === "string") return isHex(stored);
+  if (!stored || typeof stored !== "object" || !built) return false;
+  const values = stored as Record<string, unknown>;
+  const expected = Object.entries(built);
+  return (
+    Object.keys(values).length === expected.length &&
+    expected.every(
+      ([key, value]) =>
+        Object.prototype.hasOwnProperty.call(values, key) &&
+        sameColors(values[key], value),
+    )
+  );
+}
+type LegacyTheme = {
+  accent: string;
+  base: string;
+  secondary: string;
+  name: string;
+  wallpapers: Design["wallpapers"];
+  variants: Record<Mode, ReturnType<typeof palette>>;
+};
+const legacyKeys = [
+  "accent",
+  "base",
+  "id",
+  "name",
+  "revision",
+  "schemaVersion",
+  "secondary",
+  "seed",
+  "variants",
+  "wallpapers",
+].join();
+function upgrade(t: LegacyTheme): Design | null {
+  if (
+    Object.keys(t).sort().join() !== legacyKeys ||
+    ![t.accent, t.base, t.secondary].every(isHex)
+  )
+    return null;
+  const read = (mode: Mode): Colors => {
+    const p = t.variants?.[mode];
+    return {
+      background: p?.bg,
+      text: p?.text,
+      accent: p?.accent,
+      secondary: p?.foreground,
+      syntax: { ...p?.syntax },
+    };
+  };
+  return {
+    name: t.name,
+    appearance: "auto",
+    colors: { light: read("light"), dark: read("dark") },
+    wallpapers: t.wallpapers,
+  };
 }
 export function parseTheme(raw: string): Theme {
   const invalid = Error("Invalid theme. Choose a VibeGrid theme JSON file.");
@@ -214,11 +325,14 @@ export function parseTheme(raw: string): Theme {
       opacity: s.opacity,
     };
   }
+  const legacy = !Object.prototype.hasOwnProperty.call(t, "colors");
+  const design = legacy ? upgrade(t as unknown as LegacyTheme) : t;
+  if (!design) throw invalid;
   let safe: Theme;
   try {
     safe = buildTheme(
       {
-        ...t,
+        ...design,
         wallpapers: {
           home: scene(t.wallpapers?.home),
           chat: scene(t.wallpapers?.chat),
@@ -231,7 +345,12 @@ export function parseTheme(raw: string): Theme {
   } catch {
     throw invalid;
   }
-  if (!sameShape(t, safe)) throw invalid;
+  if (
+    !legacy &&
+    (!sameColors(t.variants, safe.variants) ||
+      !sameShape({ ...t, variants: safe.variants }, safe))
+  )
+    throw invalid;
   return safe;
 }
 export function sameTheme(a: Theme, b: Theme) {
@@ -254,6 +373,10 @@ export function variables(p: Theme["variants"][Mode]) {
     "--color-usage-accent": p.foreground,
     "--color-mention": p.foreground,
     "--color-skill": p.foreground,
+    "--composer-glass-surface": p.surface,
+    "--color-state-waiting": p.warning,
+    "--color-state-waiting-fg": p.warning,
+    "--color-state-modified": p.warning,
     "--color-selection": p.selection,
     "--color-selection-hover": p.raised,
     "--color-danger-fg": p.danger,
@@ -280,4 +403,37 @@ export function shikiThemes(t: Theme): [ThemeInput, ThemeInput] {
     };
   }
   return [make("light"), make("dark")];
+}
+export function ansiColors(theme: Pick<Theme, "variants">, mode: Mode) {
+  const p = theme.variants[mode];
+  const dark = mode === "dark";
+  const tone = (h: number, l: number) =>
+    readable(fromLch({ l, c: 0.14, h }), [p.bg, p.surface], dark);
+  const strong = (color: string) =>
+    readable(
+      adjust(color, ({ l }) => ({ l: l + (dark ? 0.07 : -0.05) })),
+      [p.bg, p.surface],
+      dark,
+    );
+  const base = {
+    red: p.danger,
+    green: p.success,
+    yellow: p.warning,
+    blue: tone(255, dark ? 0.74 : 0.5),
+    magenta: tone(315, dark ? 0.76 : 0.5),
+    cyan: tone(205, dark ? 0.8 : 0.5),
+  };
+  return {
+    ...base,
+    black: dark ? p.raised : p.text,
+    white: dark ? p.text : p.raised,
+    brightBlack: p.muted,
+    brightWhite: dark ? "#ffffff" : p.bg,
+    brightRed: strong(base.red),
+    brightGreen: strong(base.green),
+    brightYellow: strong(base.yellow),
+    brightBlue: strong(base.blue),
+    brightMagenta: strong(base.magenta),
+    brightCyan: strong(base.cyan),
+  };
 }

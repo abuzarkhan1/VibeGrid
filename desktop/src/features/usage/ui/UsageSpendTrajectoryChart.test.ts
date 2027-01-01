@@ -68,7 +68,7 @@ describe("UsageSpendTrajectoryChart", () => {
 
     expect(container.textContent).toContain("Spend & Savings Trajectory");
     expect(container.textContent).toContain("Saved $3.30");
-    expect(container.textContent).toContain("2.0x ROI");
+    expect(container.textContent).toContain("2.0x cheaper");
 
     const caption = container.querySelector("caption");
     expect(caption?.textContent).toContain("Cumulative spend trajectory vs counterfactual baseline");

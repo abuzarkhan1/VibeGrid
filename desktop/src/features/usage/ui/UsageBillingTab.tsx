@@ -8,8 +8,12 @@ import {
   billingTotals,
   type BillingRow,
 } from "../model/usageBilling";
+import { providerColors } from "../model/usageComparison";
 import type { ModelRow } from "../model/usageApi";
+import { UsageDonut } from "./UsageChart";
 import { BusyNote, EmptyNote, SourceBadge, StatTile, UsageCard } from "./UsagePrimitives";
+
+const DONUT_PLANS = 5;
 
 function money(value: number | null): string {
   return value == null ? "—" : formatUsd(value);
@@ -21,7 +25,7 @@ function BillingTableRow({ row }: { row: BillingRow }) {
       data-billing-row={row.provider}
       className="border-t border-content/5 first:border-t-0"
     >
-      <td className="px-4 py-2.5 align-top">
+      <td className="px-5 py-2.5 align-top">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[12px] font-medium text-content">
             {row.label}
@@ -34,10 +38,10 @@ function BillingTableRow({ row }: { row: BillingRow }) {
           </p>
         ) : null}
       </td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-right align-top text-[12px] tabular-nums text-content/70">
+      <td className="whitespace-nowrap px-5 py-2.5 text-right align-top text-[12px] tabular-nums text-content/70">
         {formatTokenCount(row.tokens)}
       </td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-right align-top text-[12px] tabular-nums text-content">
+      <td className="whitespace-nowrap px-5 py-2.5 text-right align-top text-[12px] tabular-nums text-content">
         {money(row.estimatedUsd)}
         {row.unpricedTokens > 0 ? (
           <span className="ml-1 text-[10px] text-content-muted">
@@ -45,10 +49,10 @@ function BillingTableRow({ row }: { row: BillingRow }) {
           </span>
         ) : null}
       </td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-right align-top text-[12px] tabular-nums text-content/70">
+      <td className="whitespace-nowrap px-5 py-2.5 text-right align-top text-[12px] tabular-nums text-content/70">
         {row.reportedUsd > 0 ? formatUsd(row.reportedUsd) : "—"}
       </td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-right align-top">
+      <td className="whitespace-nowrap px-5 py-2.5 text-right align-top">
         {row.pricingUrl ? (
           <button
             type="button"
@@ -81,8 +85,26 @@ export function UsageBillingTab({
     loading || totals.pricedProviders === 0 ? "—" : formatUsd(totals.estimatedUsd);
   const reported =
     loading || totals.reportedUsd <= 0 ? "—" : formatUsd(totals.reportedUsd);
+  const color = providerColors(rows);
+  const priced = rows
+    .filter((row) => (row.estimatedUsd ?? 0) > 0)
+    .sort((left, right) => (right.estimatedUsd ?? 0) - (left.estimatedUsd ?? 0));
+  const otherUsd = priced
+    .slice(DONUT_PLANS)
+    .reduce((sum, row) => sum + (row.estimatedUsd ?? 0), 0);
+  const shares = [
+    ...priced.slice(0, DONUT_PLANS).map((row) => ({
+      key: row.provider as string,
+      label: row.label,
+      value: row.estimatedUsd ?? 0,
+      color: color(row.provider),
+    })),
+    ...(otherUsd > 0
+      ? [{ key: "other", label: "Other plans", value: otherUsd, color: "var(--usage-other)" }]
+      : []),
+  ];
   return (
-    <div className="flex flex-col gap-6" data-usage-billing>
+    <div className="flex flex-col gap-4" data-usage-billing>
       <p className="max-w-[72ch] text-[12px] leading-relaxed text-content-muted">
         {BILLING_NOTE}
       </p>
@@ -108,6 +130,19 @@ export function UsageBillingTab({
           detail="One row per provider plan"
         />
       </div>
+      {shares.length > 1 ? (
+        <UsageCard title="Where the estimate goes" description="List-price estimate by plan">
+          <div className="mx-auto max-w-2xl py-2">
+            <UsageDonut
+              segments={shares}
+              caption="estimated"
+              total={formatUsd(totals.estimatedUsd)}
+              format={formatUsd}
+              label={shares.map((entry) => `${entry.label} ${formatUsd(entry.value)}`).join(" · ")}
+            />
+          </div>
+        </UsageCard>
+      ) : null}
       <UsageCard title="Plans and list prices">
         {rows.length === 0 ? (
           loading ? (
@@ -118,17 +153,17 @@ export function UsageBillingTab({
             </EmptyNote>
           )
         ) : (
-          <div className="-mx-4 overflow-x-auto">
+          <div className="-mx-5 overflow-x-auto">
             <table className="w-full min-w-[560px] border-collapse">
               <thead>
-                <tr className="text-[10px] uppercase tracking-wide text-content-muted">
-                  <th scope="col" className="px-4 py-2 text-left font-medium">Plan</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">Tokens</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">
+                <tr className="text-[11px] text-content-muted">
+                  <th scope="col" className="px-5 py-2 text-left font-medium">Plan</th>
+                  <th scope="col" className="px-5 py-2 text-right font-medium">Tokens</th>
+                  <th scope="col" className="px-5 py-2 text-right font-medium">
                     List price
                   </th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">Reported</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">Source</th>
+                  <th scope="col" className="px-5 py-2 text-right font-medium">Reported</th>
+                  <th scope="col" className="px-5 py-2 text-right font-medium">Source</th>
                 </tr>
               </thead>
               <tbody>

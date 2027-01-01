@@ -171,6 +171,45 @@ describe("installPendingUpdate", () => {
     expect(mocks.relaunch).toHaveBeenCalledTimes(3);
   });
 
+  it("keeps the release notes while the same update moves through its phases", async () => {
+    mocks.check.mockResolvedValue({ version: "0.1.23", body: "Faster startup" });
+    mocks.downloadAndInstall.mockRejectedValue(new Error("disk full"));
+    const updater = await import("./updater");
+    await updater.probeForUpdate();
+    await updater.installPendingUpdate();
+    expect(updater.getUpdaterSnapshot()).toMatchObject({
+      phase: "error",
+      notes: "Faster startup",
+    });
+    mocks.check.mockResolvedValue({ version: "0.1.24" });
+    await updater.probeForUpdate();
+    expect(updater.getUpdaterSnapshot().notes).toBeUndefined();
+  });
+
+  it("remembers a postponed version until the update is started", async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
+      },
+    });
+    try {
+      const updater = await updaterWithPendingUpdate();
+      updater.snoozeUpdate();
+      expect([...stored.values()]).toEqual(["0.1.23"]);
+      expect(
+        updater.updateSnoozeKey({ ...updater.getUpdaterSnapshot(), restartRequired: true }),
+      ).not.toBe("0.1.23");
+      mocks.downloadAndInstall.mockResolvedValue(true);
+      await updater.installPendingUpdate();
+      expect(stored.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not record when no update is pending", async () => {
     const updater = await import("./updater");
 

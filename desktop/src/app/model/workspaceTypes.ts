@@ -35,6 +35,7 @@ export type SubmitOptions = ComposerTurnOptions & {
   buildTarget?: PlanBuildTarget;
   managed?: boolean;
   orchestrationRetry?: OrchestrationProposal;
+  orchestrationRevision?: OrchestrationProposal;
   appRequestId?: string;
   followsUp?: boolean;
   monoSessionCompletion?: Block["monoSessionCompletion"];

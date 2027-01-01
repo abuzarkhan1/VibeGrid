@@ -4,6 +4,9 @@ use super::*;
 use std::sync::OnceLock;
 type IdentityCache = HashMap<(Kind, PathBuf), (Option<std::time::SystemTime>, bool)>;
 pub(super) fn matches(kind: Kind, path: &Path) -> bool {
+    if kind == Kind::Codebuddy {
+        return !inside_mac_app(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
+    }
     if kind == Kind::Cursor {
         if path.components().any(|p| p.as_os_str() == ".grok") {
             return false;
@@ -78,6 +81,15 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
     cache.lock().unwrap().insert(key, (modified, valid));
     valid
 }
+// EXTERNAL(WorkBuddy desktop app): The app bundles its own `codebuddy` with a separate sign-in, so a
+// link to that copy is not the standalone CLI.
+fn inside_mac_app(path: &Path) -> bool {
+    path.components().any(|part| {
+        Path::new(part.as_os_str())
+            .extension()
+            .is_some_and(|extension| extension == "app")
+    })
+}
 fn help_matches(kind: Kind, text: &str) -> bool {
     match kind {
         Kind::Pi | Kind::Omp => text.contains("--mode") && text.contains("rpc"),
@@ -125,6 +137,17 @@ fn file_mentions_alysis(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn skips_the_codebuddy_bundled_in_the_workbuddy_app() {
+        assert!(!matches(
+            Kind::Codebuddy,
+            Path::new("/Applications/WorkBuddy AI.app/Contents/Resources/cli/bin/codebuddy")
+        ));
+        assert!(matches(
+            Kind::Codebuddy,
+            Path::new("/opt/homebrew/bin/codebuddy-missing")
+        ));
+    }
     #[test]
     fn rejects_unrelated_binaries_with_the_same_name() {
         assert!(!help_matches(

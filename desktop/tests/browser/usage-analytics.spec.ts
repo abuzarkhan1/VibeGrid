@@ -207,7 +207,7 @@ test("models, quota and data tabs render their real sections", async ({ page }) 
 
   const trend = page.getByRole("heading", { name: "Quota trend" });
   await expect(trend).toBeVisible();
-  await expect(page.locator("svg path.stroke-accent").first()).toBeVisible();
+  await expect(page.locator("svg path.stroke-usage-accent").first()).toBeVisible();
 
   await page.screenshot({ path: `${SHOTS}/quota-dark.png`, fullPage: false });
 
@@ -252,4 +252,36 @@ test("narrow layout keeps cards and filters inside the viewport", async ({ page 
   await page.getByRole("tab", { name: "Quota" }).click();
   await expect(page.getByRole("article", { name: "Claude Code · Work" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/quota-narrow.png`, fullPage: false });
+});
+
+test("profile shows activity, edits the name and fits a narrow window", async ({ page }) => {
+  await page.goto("/tests/browser/usage-analytics.html?surface=profile");
+  const profile = page.locator("[data-profile-page]");
+  await expect(profile.getByRole("heading", { level: 1, name: "Ada Lovelace" })).toBeVisible();
+  await expect(profile.locator('[data-profile-stat="Turns"]')).toContainText("283");
+  await profile.locator("[data-day]").last().hover();
+  await expect(profile.locator("[data-activity-readout]")).toContainText(/\d+ turns? · .* tokens/);
+
+  await profile.getByRole("button", { name: "Edit name" }).click();
+  await page.keyboard.type("Grace Hopper");
+  await page.keyboard.press("Enter");
+  await expect(profile.getByRole("heading", { level: 1, name: "Grace Hopper" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Profile, Grace Hopper" })).toContainText("GH");
+
+  await page.setViewportSize({ width: 680, height: 800 });
+  const scroller = page.locator("[data-settings-scroll]");
+  expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const year = page.locator("[data-activity-scroll]");
+  const newest = profile.locator("[data-day]").last();
+  const edge = await year.evaluate((el) => el.getBoundingClientRect().right);
+  expect(await newest.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(edge + 1);
+
+  await page.setViewportSize({ width: 1300, height: 900 });
+  expect(await year.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect((await newest.boundingBox())!.width).toBeLessThanOrEqual(16);
+
+  const dial = profile.getByRole("img", { name: /^Tokens by hour of day/ });
+  await expect(profile.locator("[data-peak-readout]")).toContainText("Busiest hour");
+  await dial.press("Home");
+  await expect(profile.locator("[data-peak-readout]")).toContainText("0%");
 });

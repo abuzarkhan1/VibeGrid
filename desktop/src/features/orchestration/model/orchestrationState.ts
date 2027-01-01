@@ -52,6 +52,7 @@ export type OrchestrationDispatch = {
   stage: DispatchStage;
   startedAt: number;
   updatedAt: number;
+  settledAt?: number;
   result?: string;
   error?: string;
   cleanupError?: string;
@@ -66,6 +67,7 @@ export type OrchestrationTask = {
   model: string;
   modelSettings?: Record<string, string>;
   prompt: string;
+  acceptance?: string[];
   files: string[];
   scopes: string[];
   writeScopes?: string[];
@@ -82,6 +84,8 @@ export type OrchestrationTask = {
   activeDispatchId?: string;
   lastDispatchId?: string;
   acceptedDispatchId?: string;
+  changedFiles?: string[];
+  evidence?: string;
 };
 
 export type OrchestrationRun = {

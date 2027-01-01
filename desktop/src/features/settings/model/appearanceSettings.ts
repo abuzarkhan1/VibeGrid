@@ -1,6 +1,6 @@
 import { selectTheme } from "./selectTheme";
 import { presetWallpaper } from "./wallpapers";
-import { clearActiveSelection } from "../../themes/library";
+import { restoreDefaultTheme } from "../../themes/library";
 import { defaultStyle, updateWorkspaceStyle } from "./workspaceStyle";
 import {
   useCallback,
@@ -23,7 +23,6 @@ import {
   CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT,
   CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT,
   CHAT_BACKGROUND_SCOPE_DEFAULT,
-  THEME_PREFERENCE_DEFAULT,
   THEME_PREFERENCE_CHANGE_EVENT,
   loadAccentColor,
   loadChatBackgroundEmptyOpacity,
@@ -342,8 +341,8 @@ export function useAppearanceSettings(
 
   const restoreDefaults = useCallback(() => {
     updateWorkspaceStyle(defaultStyle);
-    onThemePreference(THEME_PREFERENCE_DEFAULT);
-    clearActiveSelection();
+    onThemePreference("system");
+    restoreDefaultTheme();
     onAccentColor(ACCENT_COLOR_DEFAULT);
     onTint(THEME_HUE_DEFAULT, THEME_SATURATION_DEFAULT);
     onDarkLightness(THEME_DARK_LIGHTNESS_DEFAULT);

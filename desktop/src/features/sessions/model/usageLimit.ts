@@ -5,7 +5,9 @@ export function usageLimitFromError(message: string): UsageLimit | undefined {
   return /(?:usage|spending|monthly|weekly|daily) limit (?:reached|exceeded)|(?:quota|credits?) (?:exceeded|exhausted|depleted)|insufficient[_ ](?:quota|credits)|hit your (?:usage )?limit|credit balance is too low/i.test(
     message,
   )
-    ? {}
+    ? /credits? (?:exhausted|depleted)/i.test(message)
+      ? { outOfCredits: true }
+      : {}
     : undefined;
 }
 

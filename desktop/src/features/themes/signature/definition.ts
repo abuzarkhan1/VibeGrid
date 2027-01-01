@@ -14,15 +14,22 @@ type SignatureTheme = Omit<Theme, "variants"> & {
   variants: Record<"light" | "dark", SignatureVariant>;
 };
 
+const colors = (mode: "light" | "dark") => ({
+  background: palette[mode].bg,
+  text: palette[mode].text,
+  accent: palette[mode].accent,
+  secondary: palette[mode].foreground,
+  syntax: {},
+});
+
 export const signature: SignatureTheme = {
   id: SIGNATURE_ID,
   name: "VibeGrid Signature",
   schemaVersion: 1,
   seed: 0,
   revision: 1,
-  base: "#0e0e0e",
-  accent: "#007cf7",
-  secondary: palette.dark.foreground,
+  appearance: "auto",
+  colors: { light: colors("light"), dark: colors("dark") },
   variants: {
     light: palette.light,
     dark: palette.dark,

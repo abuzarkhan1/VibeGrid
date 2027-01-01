@@ -1,0 +1,35 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new"
+        android:shortcutId="new"
+        android:shortcutShortLabel="@string/shortcut_new">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="vibegrid-mobile://open/new"
+            android:targetClass="com.vibegrid.mobile.MainActivity"
+            android:targetPackage="com.vibegrid.mobile.fixture" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_inbox"
+        android:shortcutId="inbox"
+        android:shortcutShortLabel="@string/shortcut_inbox">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="vibegrid-mobile://open/inbox"
+            android:targetClass="com.vibegrid.mobile.MainActivity"
+            android:targetPackage="com.vibegrid.mobile.fixture" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_connection"
+        android:shortcutId="connection"
+        android:shortcutShortLabel="@string/shortcut_connection">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="vibegrid-mobile://open/connection"
+            android:targetClass="com.vibegrid.mobile.MainActivity"
+            android:targetPackage="com.vibegrid.mobile.fixture" />
+    </shortcut>
+</shortcuts>

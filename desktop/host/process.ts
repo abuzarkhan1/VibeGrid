@@ -27,6 +27,7 @@ const binaryNames: Record<RemoteProvider, string[]> = {
   minimax: ["mcode"],
   alysis: ["alysis"],
   stepcode: ["step"],
+  codebuddy: ["codebuddy"],
 };
 
 const providerDirectories = (provider: RemoteProvider): string[] => {
@@ -139,6 +140,11 @@ async function matchesProvider(
       candidate.split(/[\\/]/).includes(".stepcode") ||
       fileContains(candidate, ["step_coding_agent_dir"])
     );
+  // EXTERNAL(WorkBuddy desktop app): The app bundles its own `codebuddy` with a separate sign-in.
+  if (provider === "codebuddy")
+    return !(await realpath(candidate).catch(() => candidate))
+      .split(/[\\/]/)
+      .some((part) => part.endsWith(".app"));
   if (provider === "alysis") {
     if (
       await fileContains(

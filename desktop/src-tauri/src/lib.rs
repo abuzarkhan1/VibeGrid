@@ -86,6 +86,7 @@ mod macos_background;
 mod mcp;
 mod mcp_connectors;
 mod menu;
+mod mobile;
 mod notes;
 mod notifications;
 mod observability;
@@ -146,6 +147,7 @@ mod trackpad_zoom;
 #[cfg(target_os = "windows")]
 mod tray;
 mod usage;
+mod user_profile;
 mod vibe;
 #[cfg(target_os = "macos")]
 mod vibe_chat;
@@ -177,6 +179,7 @@ fn home_dir() -> String {
 pub(crate) struct PasswdIdentity {
     pub home: String,
     pub user: String,
+    pub full_name: String,
     pub shell: String,
 }
 
@@ -263,10 +266,25 @@ pub(crate) fn passwd_identity() -> Option<PasswdIdentity> {
             let shell = std::ffi::CStr::from_ptr(pwd.pw_shell)
                 .to_string_lossy()
                 .into_owned();
+            let full_name = if pwd.pw_gecos.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(pwd.pw_gecos)
+                    .to_string_lossy()
+                    .split(',')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            };
             if user.is_empty() || home.is_empty() {
                 return None;
             }
-            Some(PasswdIdentity { home, user, shell })
+            Some(PasswdIdentity {
+                home,
+                user,
+                full_name,
+                shell,
+            })
         }
     }
     #[cfg(not(unix))]
@@ -356,6 +374,10 @@ pub fn run() {
     }));
     let builder = builder
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(
@@ -415,6 +437,10 @@ pub fn run() {
             browser_vault::commands::start_idle_guard(app.handle());
             mcp_connectors::init(app.handle())?;
             external_access::init(app.handle())?;
+            if let Err(error) = mobile::commands::init(app.handle()) {
+                eprintln!("mobile access is unavailable: {error}");
+            }
+            crew_reliability::follow_power_source(app.handle());
             reminders::init(app.handle());
             checkpoint::init(app.handle())?;
             menu::install(app.handle())?;
@@ -448,6 +474,29 @@ pub fn run() {
             app_update::app_update_install,
             app_update::app_update_restart,
             app_icon::app_icon_set,
+            mobile::commands::mobile_status,
+            mobile::commands::mobile_enable,
+            mobile::commands::mobile_retry,
+            mobile::commands::mobile_accept_origin,
+            mobile::commands::mobile_invite,
+            mobile::commands::mobile_cancel_invite,
+            mobile::commands::mobile_answer_pairing,
+            mobile::commands::mobile_set_grants,
+            mobile::commands::mobile_rename_device,
+            mobile::commands::mobile_revoke,
+            mobile::commands::mobile_forget_all,
+            mobile::commands::mobile_grant_shell,
+            mobile::commands::mobile_close_shell,
+            mobile::commands::mobile_approve_preview,
+            mobile::commands::mobile_remove_preview,
+            mobile::commands::mobile_confirm,
+            mobile::commands::mobile_keep_awake,
+            mobile::commands::mobile_login_item,
+            mobile::commands::mobile_set_login_item,
+            mobile::commands::mobile_preview_panes,
+            mobile::commands::mobile_owner_register,
+            mobile::commands::mobile_owner_publish,
+            mobile::commands::mobile_owner_reply,
             signature_haptic,
             computer_use::computer_use_status,
             computer_use::computer_use_request_approval,
@@ -720,6 +769,7 @@ pub fn run() {
             harness::harness_resolve_minimax,
             harness::harness_resolve_alysis,
             harness::harness_resolve_stepcode,
+            harness::harness_resolve_codebuddy,
             harness::harness_probe_dir,
             harness::harness_free_port,
             harness::harness_spawn,
@@ -775,6 +825,7 @@ pub fn run() {
             pi_usage::fetch_pi_usage,
             fx_credits::fetch_fx_credits,
             hermes_usage::fetch_hermes_usage,
+            user_profile::user_profile,
             usage::usage_query_heatmap,
             usage::usage_query_breakdown,
             usage::usage_query_top,
@@ -1282,6 +1333,7 @@ pub fn run() {
                 .iter()
                 .any(|window| window.label() != label);
             control::window_closed(handle, &label);
+            mobile::commands::window_closed(handle, &label);
             #[cfg(target_os = "macos")]
             vibe_chat::window_closed(handle, &label);
             if !other_window {
@@ -1299,6 +1351,7 @@ pub fn run() {
             window::request_quit(handle);
         }
         tauri::RunEvent::Exit => {
+            mobile::commands::shutdown(handle);
             handle.state::<remote::RemoteConnections>().shutdown();
             if let Some(bridges) = handle.try_state::<crew_bridges::CrewBridgesState>() {
                 bridges.shutdown();

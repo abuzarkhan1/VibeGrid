@@ -1,0 +1,18 @@
+{
+  "schema": "action",
+  "value": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "epoch": "e1",
+    "expectedRevision": "r1",
+    "op": {
+      "kind": "answer",
+      "projectId": "p1",
+      "sessionId": "s1",
+      "questionId": "q",
+      "runId": "r",
+      "values": [
+        "a=1"
+      ]
+    }
+  }
+}

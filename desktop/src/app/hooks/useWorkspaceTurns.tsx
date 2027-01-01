@@ -6,7 +6,7 @@ import { submitAfterProjectSync, type SubmissionAcceptance } from "../model/subm
 import { invoke } from "@tauri-apps/api/core";
 import { orchestrator, shellPath, type ControlOutcome } from "../../features/orchestration/model/orchestration";
 import { fleetEpoch, getFleet, resumeFleet } from "../../features/fleet/model/fleetLaunch";
-import { completeOrchestrationProposal, completeOrRepairOrchestrationProposal, orchestrationPlanningPrompt, orchestrationRepairPrompt, proposalBlock, withOrchestrationProposal, type OrchestrationProposal } from "../../features/orchestration/model/orchestrationPlan";
+import { completeOrchestrationProposal, completeOrRepairOrchestrationProposal, orchestrationPlanningPrompt, orchestrationRepairPrompt, orchestrationRevisionPrompt, revisedOrchestrationRequest, proposalBlock, withOrchestrationProposal, type OrchestrationProposal } from "../../features/orchestration/model/orchestrationPlan";
 import { discoverOrchestrationSettings } from "../../features/orchestration/model/orchestrationCatalog";
 import { flushSync } from "react-dom";import { useCallback, useRef } from "react";
 import { isAutomaticSend, lastTurnEndedAt, shouldOfferColdResume } from "../../features/sessions/model/coldCache";
@@ -753,7 +753,12 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             leadId: sessionId,
             cwd: current.cwd,
             checkoutCwd: initialWorkCwd,
-            request: harnessText,
+            request: options?.orchestrationRevision
+              ? revisedOrchestrationRequest(
+                  options.orchestrationRevision.request,
+                  harnessText,
+                )
+              : harnessText,
             author: {
               harness: current.harness,
               model: current.model,
@@ -1280,7 +1285,12 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                   error: options.orchestrationRetry.error,
                   response: options.orchestrationRetry.response,
                 })
-              : orchestrationPlanningPrompt(
+              : options?.orchestrationRevision
+                ? orchestrationRevisionPrompt(
+                    proposalDraft,
+                    options.orchestrationRevision,
+                  )
+                : orchestrationPlanningPrompt(
                   prompt,
                   proposalDraft.settings,
                   proposalDraft.checkoutCwd ?? proposalDraft.cwd,

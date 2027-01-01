@@ -2,7 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SettingsQuickMenu } from "./SettingsQuickMenu";
+import { SettingsQuickMenu, updateMenuItem } from "./SettingsQuickMenu";
+import { dismissUpdateDialog, useUpdater } from "../model/updater";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -98,5 +99,36 @@ describe("appearance submenu", () => {
     expect(document.documentElement.classList.contains("theme-light")).toBe(false);
     document.documentElement.classList.remove("theme-glass");
     localStorage.removeItem("vibegrid.colorScheme");
+  });
+});
+
+describe("update item", () => {
+  const base = { currentVersion: "0.20.0" };
+
+  it("names what the click will do in each update state", () => {
+    expect(updateMenuItem({ ...base, phase: "idle" })).toEqual({
+      label: "Check for updates", detail: "0.20.0", attention: false,
+    });
+    expect(updateMenuItem({ ...base, phase: "current" }).detail).toBe("Up to date");
+    expect(updateMenuItem({ ...base, phase: "checking" }).label).toBe("Checking for updates…");
+    expect(updateMenuItem({ ...base, phase: "available", availableVersion: "0.21.0" })).toEqual({
+      label: "Update to 0.21.0", attention: true,
+    });
+    expect(updateMenuItem({ ...base, phase: "downloading", availableVersion: "0.21.0", progress: 40 }).detail).toBe("40%");
+    expect(updateMenuItem({ ...base, phase: "available", availableVersion: "0.21.0", restartRequired: true }).label).toBe("Restart to update");
+    expect(updateMenuItem({ ...base, phase: "error", error: "offline" }).label).toBe("Check for updates");
+  });
+
+  it("closes the menu and opens the update dialog", async () => {
+    let dialogOpen = false;
+    const Probe = () => { dialogOpen = useUpdater().dialogOpen; return null; };
+    await act(async () => root.render(createElement("div", null,
+      createElement(Probe), createElement(SettingsQuickMenu, { onOpenSettings: vi.fn() }))));
+    await act(async () => host.querySelector("button")!.click());
+    const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((button) => button.textContent?.includes("Check for updates"))!;
+    await act(async () => item.click());
+    expect(dialogOpen).toBe(true);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => dismissUpdateDialog());
   });
 });

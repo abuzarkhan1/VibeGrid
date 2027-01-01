@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UsageLatencyChart } from "./UsageLatencyChart";
-import type { BreakdownRow, ModelRow } from "../model/usageApi";
+import type { BreakdownRow, TurnUsageRow } from "../model/usageApi";
 
 const ROWS: BreakdownRow[] = [
   {
@@ -36,16 +36,6 @@ const ROWS: BreakdownRow[] = [
   },
 ];
 
-const MODELS: ModelRow[] = [
-  {
-    provider: "anthropic",
-    modelId: "claude-3-7-sonnet",
-    totals: ROWS[0].totals,
-    avgTokensPerSecond: 68.4,
-    lastUsed: Date.now(),
-  },
-];
-
 let container: HTMLDivElement;
 let root: Root;
 
@@ -61,90 +51,58 @@ afterEach(async () => {
   container.remove();
 });
 
+async function render(seriesRows: BreakdownRow[], turnRows: TurnUsageRow[] = []) {
+  await act(async () =>
+    root.render(createElement(UsageLatencyChart, { seriesRows, turnRows })),
+  );
+}
+
+const cells = (row: number) =>
+  Array.from(container.querySelectorAll(`tbody tr:nth-child(${row}) td`)).map(
+    (cell) => cell.textContent,
+  );
+
 describe("UsageLatencyChart", () => {
-  it("renders dual-axis latency lines, TPS bars, and screen reader table", async () => {
-    await act(async () =>
-      root.render(
-        createElement(UsageLatencyChart, {
-          seriesRows: ROWS,
-          modelRows: MODELS,
-        }),
-      ),
-    );
-
-    expect(container.textContent).toContain("Latency & Responsiveness");
-    expect(container.textContent).toContain("p95");
-    expect(container.textContent).toContain("p50");
-    expect(container.textContent).toContain("TTFT");
-    expect(container.textContent).toContain("TPS");
-
-    const caption = container.querySelector("caption");
-    expect(caption?.textContent).toContain("Turn latency and speed percentiles by bucket");
-
-    const rows = container.querySelectorAll("tbody tr");
-    expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain("2026-11-01");
-
-    const svg = container.querySelector("svg[role='img']");
-    expect(svg).not.toBeNull();
+  it("shows measured averages and output speed, never estimated percentiles", async () => {
+    await render(ROWS);
+    expect(container.textContent).toContain("Turn speed");
+    expect(cells(1)).toEqual(["2026-11-01", "2.50s", "40.0 tok/s", "5"]);
+    expect(cells(2)).toEqual(["2026-11-02", "2.25s", "44.4 tok/s", "8"]);
+    expect(container.textContent).not.toMatch(/TTFT|p95|Median turn/);
   });
 
-  it("supports keyboard navigation and cross-filtering click selection", async () => {
-    const onSelectBucket = vi.fn();
+  it("averages only the turns that recorded a time", async () => {
+    await render([{ ...ROWS[0], timedTurns: 2, timedOutput: 250 }]);
+    expect(cells(1)).toEqual(["2026-11-01", "6.25s", "20.0 tok/s", "2"]);
+  });
 
-    await act(async () =>
-      root.render(
-        createElement(UsageLatencyChart, {
-          seriesRows: ROWS,
-          modelRows: MODELS,
-          onSelectBucket,
-        }),
-      ),
+  it("takes the median and slow tail from real turns", async () => {
+    const turns = [1_000, 2_000, 9_000, null].map(
+      (durationMs) => ({ durationMs }) as TurnUsageRow,
     );
+    await render(ROWS, turns);
+    const stats = Array.from(container.querySelectorAll("dd")).map(
+      (cell) => cell.textContent,
+    );
+    expect(stats).toEqual(["2.00s", "8.30s"]);
+  });
 
-    const svg = container.querySelector("svg[role='img']")!;
+  it("inspects days with the keyboard", async () => {
+    await render(ROWS);
     await act(async () => {
-      svg.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      container
+        .querySelector("svg[role='img']")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     });
-
     expect(container.querySelector("[data-usage-crosshair]")).not.toBeNull();
-    expect(container.querySelector("[data-usage-tooltip]")).not.toBeNull();
-
-    await act(async () => {
-      svg.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    expect(onSelectBucket).toHaveBeenCalled();
+    expect(container.querySelector("[data-usage-tooltip]")?.textContent).toContain(
+      "44.4 tok/s",
+    );
   });
 
-  it("handles rows with zero turns or missing duration honestly without synthetic fallbacks", async () => {
-    const emptyRows: BreakdownRow[] = [
-      {
-        key: "2026-11-01",
-        totals: {
-          turns: 0,
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          total: 0,
-          usageNotReported: 0,
-          reportedCost: 0,
-        },
-        durationMs: 0,
-      },
-    ];
-
-    await act(async () =>
-      root.render(
-        createElement(UsageLatencyChart, {
-          seriesRows: emptyRows,
-          modelRows: [],
-        }),
-      ),
-    );
-
-    const cells = container.querySelectorAll("tbody tr td");
-    expect(cells[1].textContent).toBe("—");
-    expect(cells[2].textContent).toBe("—");
+  it("says so when no turn times were recorded", async () => {
+    await render([{ ...ROWS[0], durationMs: 0 }]);
+    expect(container.textContent).toContain("No turn times recorded in this range.");
+    expect(container.querySelector("svg[role='img']")).toBeNull();
   });
 });

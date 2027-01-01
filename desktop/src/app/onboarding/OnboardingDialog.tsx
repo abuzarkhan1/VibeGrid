@@ -7,6 +7,8 @@ import {
 } from "../../features/telemetry/telemetry";
 import { selectTheme } from "../../features/settings/model/selectTheme";
 import { useEffect, useState } from "react";
+import { useActiveTheme } from "../../features/themes/library";
+import { SIGNATURE_ID } from "../../features/themes/signature/definition";
 import { Modal } from "../../shared/ui/Modal";
 import {
   applyThemeTint,
@@ -51,7 +53,7 @@ const STEP_COPY: Record<OnboardingStepId, { title: string; body: string }> = {
   },
   theme: {
     title: "Make it yours",
-    body: "Choose a theme and an optional accent. You can change both in Appearance.",
+    body: "Pick light, dark or follow your system. You can change this any time in Appearance.",
   },
   privacy: {
     title: "Help improve VibeGrid?",
@@ -101,6 +103,7 @@ export function OnboardingDialog({
 }: Props) {
   const [step, setStep] = useState<OnboardingStepId>("welcome");
   const [theme, setTheme] = useState(loadThemePreference);
+  const custom = useActiveTheme();
   const [seed, setSeed] = useState<string | null>(null);
   const [auth, setAuth] = useState<Partial<Record<HarnessId, ProviderAuthState>>>({});
 
@@ -158,6 +161,7 @@ export function OnboardingDialog({
 
   if (suspended) return null;
 
+  const signatureOn = custom?.id === SIGNATURE_ID;
   const index = ONBOARDING_STEP_IDS.indexOf(step);
   const copy = STEP_COPY[step];
 
@@ -272,7 +276,7 @@ export function OnboardingDialog({
                 </button>
               ))}
             </div>
-            {THEME_SEEDS.map((option) => (
+            {!signatureOn && THEME_SEEDS.map((option) => (
               <button
                 key={option.id}
                 type="button"

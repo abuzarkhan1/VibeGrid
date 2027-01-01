@@ -1,4 +1,6 @@
 import { createRoot } from "react-dom/client";
+import { SettingsNav } from "../../src/app/shell/SettingsRail";
+import { ProfilePage } from "../../src/features/profile/ui/ProfilePage";
 import { UsageView } from "../../src/features/usage/ui/UsageView";
 import { localDateKey } from "../../src/features/usage/model/usageAnalytics";
 import type {
@@ -155,6 +157,17 @@ const MODELS: ModelRow[] = [
   },
 ];
 
+const EARLIER_MODELS: ModelRow[] = MODELS.map((model) => ({
+  ...model,
+  totals: totals({
+    ...model.totals,
+    turns: Math.round(model.totals.turns * 0.8),
+    input: Math.round(model.totals.input * 1.1),
+    output: Math.round(model.totals.output * 0.8),
+    cacheRead: Math.round(model.totals.cacheRead * 0.7),
+  }),
+}));
+
 const TOP_SESSIONS: TopRow[] = [
   {
     key: "session-a",
@@ -263,7 +276,8 @@ const MODEL_DAILY = modelDaily();
 function filterModels(filters: UsageFilter = {}): ModelRow[] {
   const providers = filters.providers ?? [];
   const models = filters.models ?? [];
-  return MODELS.filter(
+  const earlier = filters.to != null && filters.to < NOW - DAY_MS;
+  return (earlier ? EARLIER_MODELS : MODELS).filter(
     (model) =>
       (providers.length === 0 || providers.includes(model.provider)) &&
       (models.length === 0 || models.includes(model.modelId)),
@@ -336,8 +350,9 @@ function modelBreakdown(filters: UsageFilter = {}): BreakdownRow[] {
 }
 
 function dayBreakdown(filters: UsageFilter = {}): BreakdownRow[] {
-  return filterDaily(filters).map((day) => ({
+  return filterDaily(filters).map((day, index) => ({
     key: day.date,
+    durationMs: day.turns * (21_000 + ((index * 7) % 11) * 2_300),
     totals: totals({
       turns: day.turns,
       input: Math.round(day.tokens * 0.22),
@@ -563,6 +578,15 @@ async function fixtureInvoke(command: string, args?: InvokeArgs): Promise<unknow
       details: ["Auto-refill on", "Team workspace"],
     };
   }
+  if (command === "user_profile") {
+    return {
+      name: "Ada Lovelace",
+      source: "git",
+      photo: new URLSearchParams(location.search).has("photo")
+        ? `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f6f8f"/><circle cx="48" cy="14" r="22" fill="#f2b35d"/><circle cx="30" cy="48" r="24" fill="#c4527a"/></svg>')}`
+        : null,
+    };
+  }
   if (command === "fetch_fx_credits") {
     return { status: "ok", balanceUsd: 128.4, totalUsedUsd: 71.6 };
   }
@@ -624,6 +648,7 @@ async function fixtureInvoke(command: string, args?: InvokeArgs): Promise<unknow
           return {
             source: "fixture", sessionId: model.modelId, sessionTitle: model.modelId,
             blockId: model.modelId + "-" + i, provider: model.provider, modelId: model.modelId,
+            durationMs: 9_000 + ((i * 7_919) % 41) * 1_100,
             startedAt: (model.lastUsed ?? NOW) - Math.floor(i * 28 / model.turns) * DAY_MS - i * WINDOW_MS,
             inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens,
             totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
@@ -648,6 +673,21 @@ Object.assign(window, {
   },
 });
 
+const PROFILE = new URLSearchParams(window.location.search).get("surface") === "profile";
+
 createRoot(document.getElementById("root")!).render(
-  <UsageView tabbed onClose={() => {}} />,
+  PROFILE ? (
+    <div className="flex h-full bg-background-base text-content">
+      <div className="flex w-60 shrink-0 flex-col border-r border-stroke">
+        <SettingsNav section="profile" onSelect={() => {}} onClose={() => {}} />
+      </div>
+      <div data-settings-scroll className="@container/settings min-w-0 flex-1 overflow-y-auto">
+        <div className="settings-page">
+          <ProfilePage />
+        </div>
+      </div>
+    </div>
+  ) : (
+    <UsageView tabbed onClose={() => {}} />
+  ),
 );

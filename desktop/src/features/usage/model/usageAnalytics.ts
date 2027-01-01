@@ -287,6 +287,9 @@ export function formatDurationMs(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return "—";
   if (ms < 1000) return `${Math.round(ms)}ms`;
   const seconds = ms / 1000;
+  const minutes = Math.round(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  if (seconds >= 120) return `${minutes}m`;
   return `${seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)}s`;
 }
 
@@ -301,4 +304,10 @@ export function dataSince(rows: BreakdownRow[]): string | null {
     if (row.key && (!earliest || row.key < earliest)) earliest = row.key;
   }
   return earliest;
+}
+
+export function modelShortName(modelId: string, provider: string): string {
+  const scope = `${provider}:`;
+  const scoped = modelId.startsWith(scope) ? modelId.slice(scope.length) : modelId;
+  return scoped.slice(scoped.lastIndexOf("/") + 1) || modelId;
 }

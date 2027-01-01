@@ -492,6 +492,7 @@ export function TeammatesPage({
       <div className="tm tm-shell" data-teammates-page={CREW_HQ_ID}>
         <CrewHqView onSourceMessage={(mate,blockId)=>{setJumpRequest({blockId,nonce:Date.now()});openTeammateUi(mate);}}
           sessions={sessions}
+          onQuestionReply={onQuestionReply}
           onOpenTeammate={(id) => openTeammateUi(id)}
           onOpenTask={(teammateId, taskId) => openTeammateUi(teammateId, taskId)}
           onOpenWarRoom={() => openTeammateUi(CREW_WARROOM_ID)}
@@ -551,6 +552,15 @@ export function TeammatesPage({
   const workerSession = activeTask?.workerSessionId
     ? sessions.find((s) => s.id === activeTask.workerSessionId)
     : undefined;
+
+  const createThread = () => {
+    void createTeammateSideThread(profile.id, `Thread ${sideThreads.length + 1}`).then(
+      (created) => {
+        setSideThreads((prev) => [...prev, created]);
+        setActiveSideThreadId(created.threadId);
+      },
+    );
+  };
 
   return (
     <div
@@ -652,6 +662,7 @@ export function TeammatesPage({
 
       {session ? (
         <div className="flex min-w-0 flex-1 flex-col">
+          {sideThreads.length > 0 ? (
           <TeammateThreadTabs
             threads={sideThreads}
             activity={id=>sessions.find(s=>s.id===id)?.busy?"Working":id!==effectiveSessionId && lastReply(id) && readThreads[id]!==lastReply(id)?"Unread":undefined}
@@ -662,14 +673,7 @@ export function TeammatesPage({
             activeThreadId={activeSideThreadId}
             onSelectMain={() => setActiveSideThreadId(null)}
             onSelectThread={(tid) => setActiveSideThreadId(tid)}
-            onCreateThread={() => {
-              void createTeammateSideThread(profile.id, `Thread ${sideThreads.length + 1}`).then(
-                (created) => {
-                  setSideThreads((prev) => [...prev, created]);
-                  setActiveSideThreadId(created.threadId);
-                },
-              );
-            }}
+            onCreateThread={createThread}
             onRenameThread={(tid, title) => {
               setSideThreads((prev) =>
                 prev.map((t) => (t.threadId === tid ? { ...t, title } : t)),
@@ -707,6 +711,7 @@ export function TeammatesPage({
               }
             }}
           />
+          ) : null}
           <ThreadPane
             key={`${profile.id}:${activeSideThreadId ?? "main"}`}
             profile={profile}
@@ -715,6 +720,7 @@ export function TeammatesPage({
             running={running}
             visible
             composerFocused
+            {...(sideThreads.length ? {} : { onNewThread: createThread })}
             infoOpen={infoOpen}
             onToggleInfo={() => {setSection("activity");setInfoOpen((open) => !open)}}
             onSection={tab=>{setSection(tab);setInfoOpen(true)}}

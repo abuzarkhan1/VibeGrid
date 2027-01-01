@@ -142,7 +142,8 @@ export type HarnessEvent =
       window?: number;
       cache?: CacheObservation;
     }
-  | ({ type: "turn.metrics" } & TurnMetrics);
+  | ({ type: "turn.metrics" } & TurnMetrics)
+  | { type: "turn.credits"; amount: number };
 
 export type ApprovalDecision = "allow" | "deny";
 

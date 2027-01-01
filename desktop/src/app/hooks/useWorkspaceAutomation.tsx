@@ -1780,7 +1780,10 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
   );
 
   const onForkFromTurn = useCallback(
-    (sessionId: string, blockId: string) => {
+    (
+      sessionId: string,
+      blockId: string,
+    ): Promise<string | undefined> => {
       const source = sessionsRef.current.find(
         (session) => session.id === sessionId,
       );
@@ -1790,12 +1793,13 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
         remoteProjectFor(source.cwd) ||
         vibeForSession(sessionId)
       ) {
-        return;
+        return Promise.resolve(undefined);
       }
       const turnIndex = source.blocks.findIndex(
         (block) => block.id === blockId,
       );
-      if (turnIndex < 0 || !canForkFromTurn(source, turnIndex)) return;
+      if (turnIndex < 0 || !canForkFromTurn(source, turnIndex))
+        return Promise.resolve(undefined);
       const providerAccountId = supportsProviderAccounts(source.harness)
         ? (source.providerAccountId ??
           selectedProviderAccountId(source.harness, source.cwd))
@@ -1807,7 +1811,7 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
         };
         void upsertSession(seeded).catch(() => undefined);
         openSessionBeside(sessionId, seeded, source.cwd, true);
-        return;
+        return Promise.resolve(seeded.id);
       }
       const turn = source.blocks[turnIndex];
       const workCwd = sessionWorkCwd(source);
@@ -1815,7 +1819,7 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
       const gen = (turnGen.current.get(sessionId) ?? 0) + 1;
       turnGen.current.set(sessionId, gen);
 
-      void (async () => {
+      return (async () => {
         try {
           const result = await forkHarnessFromTurn({
             harness: source.harness,
@@ -1831,7 +1835,7 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
               : {}),
             onEvent: () => {},
           });
-          if (turnGen.current.get(sessionId) !== gen) return;
+          if (turnGen.current.get(sessionId) !== gen) return undefined;
           const forked = buildForkedSession(
             source,
             turnIndex,
@@ -1847,8 +1851,9 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           );
           await upsertSession(forked).catch(() => undefined);
           openSessionBeside(sessionId, forked, source.cwd, true);
+          return forked.id;
         } catch (error: unknown) {
-          if (turnGen.current.get(sessionId) !== gen) return;
+          if (turnGen.current.get(sessionId) !== gen) return undefined;
           enqueueHarnessEvent(sessionId, {
             type: "session.error",
             message:
@@ -1856,9 +1861,9 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
                 ? error.message
                 : "This conversation could not be forked",
           });
+          return undefined;
         } finally {
-          if (turnGen.current.get(sessionId) !== gen) return;
-          flushHarnessEvents();
+          if (turnGen.current.get(sessionId) === gen) flushHarnessEvents();
         }
       })();
     },

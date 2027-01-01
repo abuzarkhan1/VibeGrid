@@ -1,0 +1,258 @@
+html[data-design="signature"] {
+  --vg-key: linear-gradient(#2b2e33, #212327);
+  --vg-key-edge: inset 0 1px 0 #ffffff1f, inset 0 0 0 1px #ffffff14, 0 1px 1px #0008;
+  --vg-knob: 0 1px 1px #0000002e, 0 3px 8px #00000038;
+  &.theme-light {
+    --vg-arc: #7cc8ff;
+    --vg-arc-glow: #63b6ff;
+    --vg-key: linear-gradient(#fff, #f1f6fb);
+    --vg-key-edge: inset 0 0 0 1px #10476b24, 0 1px 1px #10476b1f;
+    --vg-knob: 0 1px 1px #0f233c1f, 0 3px 8px #0f233c2e;
+  }
+
+  & .vg-site-sky::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: calc(100% - clamp(64px, 13cqh, 132px));
+    width: max(190cqw, 1500px);
+    aspect-ratio: 2.1;
+    translate: -50% 0;
+    border-radius: 50%;
+    background: linear-gradient(
+      color-mix(in srgb, var(--vg-arc-glow) 9%, var(--color-background-base)),
+      var(--color-background-base) 130px
+    );
+    box-shadow:
+      0 -1px 0 color-mix(in srgb, var(--vg-arc) 72%, transparent),
+      0 -2px 10px color-mix(in srgb, var(--vg-arc) 42%, transparent),
+      0 -26px 90px color-mix(in srgb, var(--vg-arc-glow) 34%, transparent);
+  }
+  &:not(.theme-light) {
+    --vg-sky: linear-gradient(#131314, #0e0e0e 420px);
+    --vg-window: #17181a;
+    --vg-hero-text: linear-gradient(#fff, #fff);
+    --vg-rim:
+      inset 0 1px 0 #ffffff1f, 0 0 0 5px #ffffff0a, 0 0 0 6px #ffffff12,
+      0 28px 60px -18px #000c;
+    & .vg-site-sky::before {
+      background: var(--color-background-base);
+      box-shadow: 0 -1.5px 0 #ffffff70;
+      mask-image: linear-gradient(90deg, transparent 16%, black 50%, transparent 84%);
+    }
+    & .vg-site-sky :is(.vg-site-left, .vg-site-right) {
+      color: #ffffff38;
+      & span {
+        box-shadow: 0 12px 22px -7px #000a, 0 2px 4px #0006;
+      }
+    }
+    & [data-session-empty="false"] [data-composer-box]:focus-within {
+      border-color: #ffffff4d;
+      box-shadow: 0 0 0 3px #ffffff0f;
+    }
+    & .vg-connection-pulse {
+      stroke: white;
+    }
+    & [data-workspace-launcher] [data-open-panel] > svg {
+      background: #232427;
+      box-shadow: inset 0 1px 0 #ffffff14;
+    }
+  }
+  & .theme-mini {
+    color: white;
+    border-radius: 10px;
+    background: #0e0e0e;
+    & span {
+      background: #ffffff1c;
+      border-radius: 6px;
+    }
+    & span::after {
+      background: white;
+    }
+    &[data-preview="light"] {
+      color: #0a0a0a;
+      background:
+        radial-gradient(#12457626 0.7px, transparent 1px) 0 0 / 7px 7px,
+        linear-gradient(#a6dafe, #e0f2ff 48%, white 88%);
+      &::before {
+        background: #ffffff73;
+      }
+      & span {
+        background: #ffffffe6;
+        box-shadow: 0 2px 7px #17426d24;
+      }
+      & span::after {
+        background: #0a0a0a;
+      }
+    }
+    &[data-preview="system"] {
+      background:
+        linear-gradient(115deg, transparent 50%, #0e0e0e 50.3%),
+        linear-gradient(#a6dafe, #e0f2ff 48%, white 88%);
+    }
+    &[data-preview="glass"] {
+      background: url("../../../assets/wallpapers/glacier.jpg") center / cover;
+    }
+  }
+
+  & .surface-opacity-slider {
+    height: 6px;
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--vg-signal) 72%, white),
+        var(--vg-signal)
+      )
+      0 0 / calc(10px + (100% - 20px) * var(--fill, 0)) 100% no-repeat
+      var(--vg-fill-3);
+    &:dir(rtl) {
+      background-position-x: 100%;
+    }
+    &::-webkit-slider-thumb {
+      width: 20px;
+      height: 20px;
+      background: white;
+      box-shadow: var(--vg-knob), 0 0 0 0.5px #0f233c33;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--color-ring);
+      outline-offset: 5px;
+    }
+  }
+
+  & .setting-switch {
+    &:not(.bg-accent)[aria-checked="false"] {
+      background-color: var(--vg-fill-3);
+    }
+    & > span {
+      box-shadow: var(--vg-knob);
+    }
+  }
+
+  & kbd {
+    min-width: 19px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    text-align: center;
+    color: var(--color-content-muted);
+    background: var(--vg-key);
+    box-shadow: var(--vg-key-edge);
+  }
+
+  & [data-workspace-launcher] [data-open-panel] {
+    --plate: var(--vg-pastel-1);
+    --plate-ink: var(--vg-pastel-ink-1);
+    font-weight: 540;
+    letter-spacing: -0.012em;
+    &[data-open-panel="changes"] {
+      --plate: var(--vg-pastel-4);
+      --plate-ink: var(--vg-pastel-ink-4);
+    }
+    &[data-open-panel="terminal"] {
+      --plate: var(--vg-pastel-2);
+      --plate-ink: var(--vg-pastel-ink-2);
+    }
+    &[data-open-panel="browser"] {
+      --plate: var(--vg-pastel-3);
+      --plate-ink: var(--vg-pastel-ink-3);
+    }
+    & > svg {
+      width: 32px;
+      height: 32px;
+      padding: 8px;
+      margin: -3px 0 0 -3px;
+      border-radius: 10px;
+      color: var(--plate-ink);
+      background: var(--plate);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, white 36%, transparent);
+    }
+  }
+
+  & .dock-bar :is([data-dock-active], .workspace-tab[data-active]) {
+    box-shadow: inset 0 0 0 1px var(--vg-hairline);
+  }
+
+  & [data-app-search] [role="option"] {
+    &[aria-selected="true"] {
+      background: linear-gradient(var(--vg-fill-3), var(--vg-fill-2));
+      box-shadow: inset 0 0 0 1px var(--vg-hairline);
+    }
+  }
+
+  & ::selection {
+    color: var(--color-content);
+    background: color-mix(in srgb, var(--vg-signal) 34%, transparent);
+  }
+}
+
+@keyframes vg-horizon-rise {
+  from {
+    opacity: 0;
+    translate: -50% 34px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  html[data-design="signature"]:not([data-motion="reduced"]) {
+    & .vg-site-sky::before {
+      animation: vg-horizon-rise 900ms var(--vg-ease) backwards;
+      transition: opacity 400ms ease;
+    }
+    & .surface-opacity-slider::-webkit-slider-thumb {
+      transition: scale 160ms var(--vg-ease);
+    }
+    & .surface-opacity-slider:hover::-webkit-slider-thumb {
+      scale: 1.08;
+    }
+    & .surface-opacity-slider:active::-webkit-slider-thumb {
+      scale: 1.18;
+    }
+    & .setting-switch > span {
+      transition:
+        transform 260ms var(--vg-spring),
+        width 160ms var(--vg-ease);
+    }
+    & .setting-switch:active:not(:disabled) > span {
+      width: 19px;
+    }
+    & .setting-switch[aria-checked="true"]:active:not(:disabled) > span {
+      transform: translateX(-3px);
+    }
+    & [data-workspace-launcher] [data-open-panel] > svg {
+      transition: scale 260ms var(--vg-spring);
+    }
+    & [data-workspace-launcher] [data-open-panel]:hover > svg {
+      scale: 1.1;
+    }
+    & .project-tool-rail .rail-action > svg {
+      transition: scale 200ms var(--vg-spring);
+    }
+    & .project-tool-rail .rail-action:hover > svg {
+      scale: 1.12;
+    }
+    & .project-tool-rail .rail-action:active > svg {
+      scale: 0.92;
+    }
+    & .rail-row:active {
+      scale: 0.992;
+    }
+    & .theme-mini {
+      transition: box-shadow 200ms var(--vg-ease);
+      & span {
+        transition: translate 280ms var(--vg-ease);
+      }
+    }
+    & .theme-options [role="radio"]:hover .theme-mini span {
+      translate: 0 -2px;
+    }
+  }
+}
+@media (prefers-contrast: more),
+  (forced-colors: active),
+  (prefers-reduced-transparency: reduce) {
+  html[data-design="signature"] .vg-site-sky::before {
+    display: none;
+  }
+}
+html[data-design="signature"][data-signature-opaque]
+  .vg-site-sky::before {
+  display: none;
+}

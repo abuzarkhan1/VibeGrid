@@ -1118,7 +1118,7 @@ describe("AgentTranscript live layout and readability", () => {
     expect(markup).toContain("zen-phase-root");
     expect(markup).not.toContain("Show the steps for");
     expect(markup).not.toContain("Hide the steps for");
-    expect(markup).toContain("border-content/10 bg-content/[0.045]");
+    expect(markup).toContain("git log --oneline -8");
   });
 
   it("uses line-clamp-2 instead of harsh single-line truncation on reasoning and command rows", () => {

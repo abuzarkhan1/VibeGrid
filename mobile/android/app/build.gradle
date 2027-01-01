@@ -1,0 +1,114 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+def packageJson = new groovy.json.JsonSlurper().parse(file("../../package.json"))
+def buildNumber = (System.getenv("VIBEGRID_VERSION_CODE") ?: "1").toInteger()
+def keystorePath = System.getenv("VIBEGRID_KEYSTORE")
+def testSigned = !keystorePath && project.hasProperty("testSigned")
+
+react {
+    debuggableVariants = project.hasProperty("standalone") ? [] : ["betaDebug", "productionDebug"]
+    autolinkLibrariesWithApp()
+}
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+    namespace "com.vibegrid.mobile"
+
+    defaultConfig {
+        applicationId "com.vibegrid.mobile"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode buildNumber
+        versionName packageJson.version
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildFeatures {
+        buildConfig true
+        resValues true
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("VIBEGRID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("VIBEGRID_KEY_ALIAS")
+                keyPassword System.getenv("VIBEGRID_KEY_PASSWORD")
+                enableV3Signing true
+            }
+        }
+    }
+
+    flavorDimensions "channel"
+    productFlavors {
+        fixture {
+            dimension "channel"
+            applicationIdSuffix ".fixture"
+            versionNameSuffix "-fixture"
+            resValue "string", "app_name", "VibeGrid Demo"
+            if (testSigned) signingConfig signingConfigs.debug
+        }
+        beta {
+            dimension "channel"
+            applicationIdSuffix ".beta"
+            versionNameSuffix "-beta"
+            resValue "string", "app_name", "VibeGrid Beta"
+            if (testSigned) signingConfig signingConfigs.debug
+        }
+        production {
+            dimension "channel"
+            resValue "string", "app_name", "VibeGrid"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig keystorePath ? signingConfigs.release : null
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    sourceSets {
+        main.assets.srcDirs += ["../../assets"]
+    }
+    packaging {
+        jniLibs.useLegacyPackaging false
+    }
+    lint {
+        abortOnError true
+        warningsAsErrors false
+        checkReleaseBuilds true
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
+    implementation("androidx.window:window-java:1.5.1")
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+}

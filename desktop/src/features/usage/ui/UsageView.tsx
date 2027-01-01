@@ -10,6 +10,7 @@ import {
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   ChartBreakoutSquare,
+  ChevronDown,
   MoreHorizontal,
   RefreshCw,
 } from "../../../shared/ui/icons";
@@ -47,7 +48,10 @@ import {
 import { useUsageData, type SeriesGranularity } from "../model/usageData";
 import { usePiQuota } from "../model/piQuota";
 import { useExtraQuotaSources } from "../model/quotaSources";
+import { useCreditSpend } from "../model/creditSpend";
 import { useUsageBudget } from "../../settings/model/usageBudget";
+import { providerShare } from "../model/usageComparison";
+import { usePreviousUsage } from "../model/usePreviousUsage";
 import { useMonthToDateCost } from "../model/usageBudgetAlert";
 import {
   quotaSnapshotInputs,
@@ -68,18 +72,20 @@ import {
 } from "../../../shared/ui/DateTimePicker";
 import { UsageBudgetGauge } from "./UsageBudgetGauge";
 import { UsageDataTab } from "./UsageDataTab";
-import { UsageAreaChart, type ChartUnit } from "./UsageAreaChart";
+import { UsageDailyChart, type ChartUnit } from "./UsageDailyChart";
 import { UsageAttributionPanel } from "./UsageAttributionPanel";
 import { UsageHeatmap } from "./UsageHeatmap";
 import { UsageLatencyChart } from "./UsageLatencyChart";
 import { UsageSpendTrajectoryChart } from "./UsageSpendTrajectoryChart";
 import { UsageKpiStrip } from "./UsageKpiStrip";
 import { UsageBillingTab } from "./UsageBillingTab";
+import { UsageModelTrend } from "./UsageModelTrend";
+import { UsagePeakHours } from "./UsagePeakHours";
+import { UsageProviderShare } from "./UsageProviderShare";
 import { UsageModelShare } from "./UsageModelShare";
 import { UsageModelsTab } from "./UsageModelsTab";
 import { UsageQuotaSection } from "./UsageQuotaSection";
 import { UsageQuotaTrend } from "./UsageQuotaTrend";
-import { UsageShareStrip } from "./UsageShareStrip";
 
 type Props = {
   tabbed?: boolean;
@@ -251,10 +257,20 @@ function UsageContent() {
     granularity,
     tzOffsetMinutes,
   });
+  const previous = usePreviousUsage({
+    range,
+    anchor,
+    provider,
+    model,
+    tzOffsetMinutes,
+    customFrom,
+    customTo,
+  });
   const accountUsage = useProviderAccountUsage(accountsVersion);
   const opencode = useCachedRateLimits("opencode");
   const pi = usePiQuota();
   const extra = useExtraQuotaSources();
+  const workbuddy = useCreditSpend("codebuddy");
   const budget = useUsageBudget();
   const monthCost = useMonthToDateCost(budget.enabled, budgetRefresh);
 
@@ -279,7 +295,8 @@ function UsageContent() {
     void loadRateLimits("opencode", "default", true);
     pi.refresh();
     extra.refresh();
-  }, [accountUsage.refresh, pi.refresh, extra.refresh]);
+    workbuddy.refresh();
+  }, [accountUsage.refresh, pi.refresh, extra.refresh, workbuddy.refresh]);
   useQuotaPoller(refreshQuota);
 
   const initialLoading = !data.ready && data.loading;
@@ -433,6 +450,11 @@ function UsageContent() {
     data.ready && data.optionsReady && !data.loading && data.dataSince === null && totals.turns === 0;
   const spansYears =
     rangeDates.fromDate.slice(0, 4) !== rangeDates.toDate.slice(0, 4);
+  const chartWindow = {
+    fromDate: range === "all" ? null : rangeDates.fromDate,
+    toDate: range === "all" ? null : rangeDates.toDate,
+  };
+  const showsShare = initialLoading || providerShare(data.providerRows).length > 1;
 
   const pageBanner = data.error ? (
     <div
@@ -458,35 +480,41 @@ function UsageContent() {
     data.error && !data.ready ? null : noHistory && !initialLoading ? (
       <NoUsageYet />
     ) : (
-      <div className="flex flex-col gap-7">
-        <UsageKpiStrip totals={totals} seriesRows={data.seriesRows} loading={initialLoading} />
-        <UsageAreaChart
-          seriesRows={data.seriesRows}
-          costPoints={costPoints}
-          granularity={granularity}
-          unit={chartUnit}
-          onUnitChange={setChartUnit}
-          includeYear={spansYears}
-          loading={initialLoading}
-        />
-        <UsageModelShare rows={data.modelRows} loading={initialLoading} />
-        <UsageShareStrip rows={data.providerRows} loading={initialLoading} />
-        <UsageBudgetGauge budget={budget} summary={monthCost.summary} loading={monthCost.loading} />
+      <div className="flex flex-col gap-4">
+        <div className="usage-card usage-hero min-w-0 overflow-hidden rounded-2xl border border-content/10 bg-content/3">
+          <UsageKpiStrip
+            totals={totals}
+            seriesRows={data.seriesRows}
+            previousTotals={previous.totals}
+            {...chartWindow}
+            loading={initialLoading}
+          />
+          <UsageDailyChart
+            bare
+            seriesRows={data.seriesRows}
+            costPoints={costPoints}
+            unit={chartUnit}
+            onUnitChange={setChartUnit}
+            {...chartWindow}
+            loading={initialLoading}
+          />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <UsageModelShare rows={data.modelRows} loading={initialLoading} />
+          <UsagePeakHours cells={data.hourCells} loading={initialLoading} />
+        </div>
+        <div className={`grid gap-4 ${showsShare && budget.enabled ? "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" : ""}`}>
+          {showsShare ? (
+            <UsageProviderShare rows={data.providerRows} loading={initialLoading} />
+          ) : null}
+          <UsageBudgetGauge budget={budget} summary={monthCost.summary} loading={monthCost.loading} />
+        </div>
       </div>
     );
 
   const panel =
     tab === "analytics" ? (
-      <div className="flex flex-col gap-7" data-usage-analytics>
-        <UsageAreaChart
-          seriesRows={data.seriesRows}
-          costPoints={costPoints}
-          granularity={granularity}
-          unit={chartUnit}
-          onUnitChange={setChartUnit}
-          includeYear={spansYears}
-          loading={initialLoading}
-        />
+      <div className="flex flex-col gap-4" data-usage-analytics>
         <UsageHeatmap
           dayCells={data.dayCells}
           hourCells={data.hourCells}
@@ -502,20 +530,25 @@ function UsageContent() {
           }}
           loading={initialLoading}
         />
+        <UsageModelTrend rows={data.costRows} {...chartWindow} loading={initialLoading} />
         <UsageSpendTrajectoryChart
           costPoints={costPoints}
           costSummary={costSummary}
           budget={budget}
           loading={initialLoading}
         />
-        <UsageLatencyChart seriesRows={data.seriesRows} modelRows={data.modelRows} loading={initialLoading} />
+        <UsageLatencyChart
+          seriesRows={data.seriesRows}
+          turnRows={data.turnRows}
+          {...chartWindow}
+          loading={initialLoading}
+        />
         <UsageAttributionPanel
           sessions={data.topSessions}
           models={data.modelRows}
           projects={data.topProjects}
           loading={initialLoading}
         />
-        <UsageModelShare rows={data.modelRows} loading={initialLoading} />
       </div>
     ) : tab === "models" ? (
       <UsageModelsTab
@@ -536,6 +569,7 @@ function UsageContent() {
           pi={pi.usage}
           fx={extra.fx}
           hermes={extra.hermes}
+          workbuddy={workbuddy.spend}
           onRefresh={refreshQuota}
         />
         <UsageQuotaTrend inputs={quotaInputs} version={quotaHistoryVersion} />
@@ -561,8 +595,27 @@ function UsageContent() {
       ref={setScroller}
       className="min-h-0 flex-1 overflow-y-auto overscroll-none"
     >
-      <div className="mx-auto flex w-full max-w-5xl flex-col px-4 pb-8 pt-6 sm:px-8">
-        <h1 className="text-[20px] font-semibold leading-tight tracking-tight text-content">Usage &amp; Analytics</h1>
+      <div className="mx-auto flex w-full max-w-6xl flex-col px-4 pb-10 pt-7 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <h1 className="text-[24px] font-semibold leading-tight tracking-tight text-content">Usage &amp; Analytics</h1>
+        <div
+          role="tablist"
+          aria-label="Usage sections"
+          onKeyDown={handleTabKeys}
+          className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md bg-surface p-[3px]"
+        >
+          {TABS.map((entry) => (
+            <PageTab
+              key={entry.id}
+              id={tabId(entry.id)}
+              controls={panelId(entry.id)}
+              label={entry.label}
+              selected={tab === entry.id}
+              onSelect={() => selectTab(entry.id)}
+            />
+          ))}
+        </div>
+        </div>
         <div className="usage-filter-bar sticky top-0 z-20 -mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-content/10 px-4 py-2.5 sm:-mx-8 sm:px-8">
           <div className="flex flex-wrap items-center gap-2">
             <Segmented
@@ -579,12 +632,12 @@ function UsageContent() {
                   type="button"
                   aria-label="Custom date range picker"
                   onClick={() => setCustomPickerOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-content/15 bg-content/5 px-2.5 py-1 text-[11px] font-medium text-content hover:bg-content/10 focus-visible:outline-2 focus-visible:outline-ring"
+                  className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-content/10 bg-surface px-2.5 text-[12px] font-medium text-content hover:bg-content/10 focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <span>
-                    {rangeDates.fromDate} → {rangeDates.toDate}
+                    {rangeDates.fromDate} – {rangeDates.toDate}
                   </span>
-                  <span className="text-[10px] text-content-muted">📅</span>
+                  <ChevronDown className="size-3 text-content-muted" strokeWidth={1.75} aria-hidden />
                 </button>
                 {customPickerOpen ? (
                   <Popover
@@ -746,29 +799,11 @@ function UsageContent() {
         </div>
 
         <div
-          role="tablist"
-          aria-label="Usage sections"
-          onKeyDown={handleTabKeys}
-          className="mt-2 inline-flex max-w-full items-center gap-0.5 self-start overflow-x-auto rounded-md bg-surface p-[3px]"
-        >
-          {TABS.map((entry) => (
-            <PageTab
-              key={entry.id}
-              id={tabId(entry.id)}
-              controls={panelId(entry.id)}
-              label={entry.label}
-              selected={tab === entry.id}
-              onSelect={() => selectTab(entry.id)}
-            />
-          ))}
-        </div>
-
-        <div
           id={panelId(tab)}
           role="tabpanel"
           aria-labelledby={tabId(tab)}
           tabIndex={0}
-          className="flex flex-col gap-4 pt-6 focus-visible:outline-none"
+          className="flex flex-col gap-4 pt-5 focus-visible:outline-none"
         >
           {pageBanner}
           {panel}

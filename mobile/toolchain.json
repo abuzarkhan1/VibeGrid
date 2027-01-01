@@ -1,0 +1,73 @@
+{
+  "recorded": "2026-12-31",
+  "node": ">=22.11.0",
+  "npm": "11",
+  "jdk": "17",
+  "gradle": "9.4.1",
+  "kotlin": "2.3.21",
+  "ndk": "28.2.13676358",
+  "buildTools": "37.0.0",
+  "compileSdk": 37,
+  "targetSdk": 37,
+  "minSdk": 29,
+  "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"],
+  "newArchitecture": true,
+  "hermes": true,
+  "tested": {
+    "node": "24.16.0",
+    "javascript": "Type check, lint, Jest and a production bundle compiled with Hermes",
+    "gradle": "See docs/mobile/release-checklist.md for the state of the Android build",
+    "maestro": "Not run yet. Record the CLI version and digest here with the first run"
+  },
+  "decisions": [
+    {
+      "id": "T03",
+      "package": "@shopify/react-native-skia",
+      "used": false,
+      "reason": "No effect in the design needs it. Native views and SVG cover everything."
+    },
+    {
+      "id": "T07",
+      "package": "react-native-unistyles",
+      "used": false,
+      "reason": "Theme tokens go through useTheme. A second native theme engine adds size and no feature."
+    },
+    {
+      "id": "T12",
+      "package": "@gorhom/bottom-sheet",
+      "used": false,
+      "reason": "One small Sheet built on Gesture Handler and Reanimated covers every overlay and keeps focus order in one place."
+    },
+    {
+      "id": "T13",
+      "package": "react-native-haptic-feedback",
+      "used": false,
+      "reason": "The Device module calls the platform haptic constants directly."
+    },
+    {
+      "id": "T14",
+      "package": "Terminal parser",
+      "used": true,
+      "reason": "Our own bounded parser in src/features/terminal/vt.ts, drawn with native text. No code was vendored."
+    },
+    {
+      "id": "T15",
+      "package": "ajv",
+      "used": true,
+      "reason": "Build time only. The app ships standalone validators and generates no code on the phone."
+    },
+    {
+      "id": "SCAN",
+      "package": "androidx.camera and com.google.zxing:core",
+      "used": true,
+      "reason": "The scanner decodes on the phone and needs no Google Play services."
+    }
+  ],
+  "advisories": [
+    {
+      "path": "react-native-svg > css-select > css-what, domutils",
+      "reachable": false,
+      "reason": "Used only to parse CSS inside SVG text. The app draws named icons and never parses SVG text."
+    }
+  ]
+}

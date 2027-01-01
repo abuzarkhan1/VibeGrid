@@ -1,4 +1,4 @@
-import { orchestrationTaskLabel } from "../../orchestration/model/orchestrationSummary";
+import { orchestrationTaskDone, orchestrationTaskLabel } from "../../orchestration/model/orchestrationSummary";
 import { HARNESS_TITLE } from "../../sessions/model/session";
 import type { NeedsYouKind } from "../../sessions/model/needsYou";
 import { formatInteger } from "../../../shared/lib/numbers";
@@ -382,7 +382,7 @@ function HubSummaryView({
                                 ? "bg-state-waiting-fg"
                                 : task.status === "failed"
                                   ? "bg-state-danger"
-                                  : task.status === "completed"
+                                  : orchestrationTaskDone(task)
                                     ? "bg-state-done"
                                     : task.status === "running"
                                       ? "bg-state-working"

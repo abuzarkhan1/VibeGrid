@@ -6,7 +6,7 @@ import {
 } from "../../model/workspaceStyle";
 import type { AppearanceSettings as AppearanceSettingsValue } from "../../model/appearanceSettings";
 import { ImagePlus, Loader } from "../../../../shared/ui/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   ColorPickerPopover,
   ColorSwatchRow,
@@ -825,6 +825,7 @@ function Slider({
         aria-label={label}
         disabled={disabled}
         className="surface-opacity-slider min-w-0 flex-1 disabled:cursor-not-allowed"
+        style={{ "--fill": (value - min) / (max - min) } as CSSProperties}
         onChange={(event) => onChange(Number(event.target.value))}
       />
       <span className="w-10 shrink-0 text-right text-[12px] text-content tabular-nums">

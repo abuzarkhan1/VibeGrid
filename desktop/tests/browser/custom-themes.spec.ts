@@ -32,10 +32,8 @@ test("creates, auto-saves, applies, restores and exchanges a theme", async ({
   await expect(composer).toHaveValue("");
   const action = (name: string) =>
     inline(page).getByRole("button", { name, exact: true });
-  await expect(inline(page)).toContainText("Saved to My Themes");
-  await expect(page.locator("html")).not.toHaveAttribute("data-custom-theme");
-  await action("Apply").click();
   await expect(inline(page)).toContainText("Theme applied");
+  await expect(page.locator("html")).toHaveAttribute("data-custom-theme", /.+/);
   await expect(
     page
       .locator(
@@ -176,6 +174,10 @@ test("Settings studio supports mood board, pin, custom wallpaper and edit", asyn
     "#02cc88",
   );
   await studio(page).getByLabel("Theme name").fill("Orchard");
+  await studio(page)
+    .getByRole("button", { name: /^Home wallpaper:/ })
+    .click();
+  await page.getByRole("option", { name: "Dots", exact: true }).click();
   await button(page, "chat").click();
   await studio(page)
     .getByRole("button", { name: /^Chat wallpaper:/ })
@@ -203,4 +205,51 @@ test("Settings studio supports mood board, pin, custom wallpaper and edit", asyn
   const still = await capture();
   await page.waitForTimeout(180);
   expect(await capture()).toEqual(still);
+});
+
+test("builds the theme that was described, then refines, switches and undoes it", async ({
+  page,
+}) => {
+  const composer = await open(page, "/theme Dracula");
+  const html = page.locator("html");
+  const background = () =>
+    page.evaluate(() =>
+      document.documentElement.style.getPropertyValue("--color-background-base"),
+    );
+  const surface = () =>
+    page.evaluate(() =>
+      document.documentElement.style.getPropertyValue("--composer-glass-surface"),
+    );
+  await expect(inline(page)).toContainText("Dracula");
+  await expect(html).not.toHaveClass(/theme-light/);
+  expect(await background()).toBe("#282a36");
+  expect(await surface()).toBe("#31333f");
+
+  await inline(page).getByRole("button", { name: "Use light" }).click();
+  await expect(html).toHaveClass(/theme-light/);
+  await expect(
+    inline(page).getByRole("button", { name: "Use light" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await inline(page).getByRole("button", { name: "Use dark" }).click();
+  await expect.poll(background).toBe("#282a36");
+
+  await composer.fill("an unfinished message");
+  await expect(inline(page).getByRole("button", { name: "Refine" })).toBeDisabled();
+  await expect(composer).toHaveValue("an unfinished message");
+  await composer.fill("");
+  await inline(page).getByRole("button", { name: "Refine" }).click();
+  await expect(composer).toHaveValue("/theme ");
+  await composer.fill("/theme make it darker");
+  await composer.press("Enter");
+  await expect.poll(background).not.toBe("#282a36");
+  await expect(inline(page)).toContainText("Dracula");
+  await inline(page).getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(background).toBe("#282a36");
+});
+
+test("explains an unreadable local request and keeps the draft", async ({ page }) => {
+  const composer = await open(page, "/theme asdfgh");
+  await expect(inline(page).getByRole("alert")).toContainText("need a color");
+  await expect(composer).toHaveValue("/theme asdfgh");
+  await expect(page.locator("html")).not.toHaveAttribute("data-custom-theme");
 });

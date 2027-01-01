@@ -123,7 +123,11 @@ export class AcpSubagents {
         record(meta?.["x.ai"]),
         record(meta?.fx),
       ]) {
-        parent = text(entry?.parentToolCallId ?? entry?.parent_tool_call_id);
+        parent = text(
+          entry?.parentToolCallId ??
+            entry?.parent_tool_call_id ??
+            entry?.["codebuddy.ai/parentToolCallId"],
+        );
         if (parent) break;
       }
       if (parent) break;

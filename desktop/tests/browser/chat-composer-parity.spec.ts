@@ -90,10 +90,8 @@ test("centers the Glass welcome group and keeps the composer inside the pane", a
   const workspaceBox = (await page.locator("[data-composer-workspace]").boundingBox())!;
   const bottomGap = paneBox.y + paneBox.height - (workspaceBox.y + workspaceBox.height);
   expect(bottomGap).toBeGreaterThan(0);
-  const suggestions = (await page.getByRole("button", { name: "Suggestions" }).boundingBox())!;
-  const groupCenter = (headingBox.y + suggestions.y + suggestions.height) / 2;
+  const groupCenter = (headingBox.y + workspaceBox.y + workspaceBox.height) / 2;
   expect(Math.abs(groupCenter - (paneBox.y + paneBox.height / 2))).toBeLessThan(32);
-  expect(suggestions.y).toBeGreaterThanOrEqual(workspaceBox.y + workspaceBox.height - 1);
   expect(headingBox.y + headingBox.height).toBeLessThan(boxBox.y);
 });
 
@@ -119,17 +117,10 @@ test("centers the welcome question within the chat pane", async ({ page }) => {
   expect(Math.abs(title.x + title.width / 2 - bounds.x - bounds.width / 2)).toBeLessThanOrEqual(2);
 });
 
-test("prefills a suggestion without sending and hides suggestions while editing", async ({ page }) => {
+test("omits suggestions and composer customization on the home screen", async ({ page }) => {
   await openLanding(page);
-  const field = page.getByRole("textbox", { name: "Message the agent" });
-  const suggestions = page.getByRole("button", { name: "Suggestions" });
-  await expect(suggestions).toHaveText("");
-  await suggestions.click();
-  await page.getByRole("menuitem", { name: "Review changes" }).click();
-  await expect(field).toHaveValue(/^Review my local changes/);
-  await expect(suggestions).toBeHidden();
-  await expect(field).toBeFocused();
-  await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
+  await expect(page.locator('button[aria-label="Suggestions"], button[aria-label="Customize composer"]')).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Message the agent" })).toBeVisible();
 });
 
 test("paints the workspace on the charcoal canvas", async ({ page }) => {
@@ -388,6 +379,51 @@ test("one orb follows thinking, research and writing without moving the final an
   expect(Math.abs((await answer.boundingBox())!.y - before!.y)).toBeLessThan(2);
 });
 
+test("keeps one header line in place while thinking streams and steps fold away", async ({ page }) => {
+  const pane = await openLanding(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const prompt = { id: "ask", role: "user", text: "Fix the list.", startedAt: Date.now() - 5000 };
+  const thought = {
+    id: "reason",
+    role: "reasoning",
+    text: Array.from({ length: 12 }, (_, line) => `Thought ${line} about how the list keeps its rows.`).join("\n\n"),
+  };
+  const read = { id: "read", role: "tool", text: "Read list.tsx", tool: { kind: "read", status: "completed" } };
+  const reply = { id: "reply", role: "assistant", text: "The list is fixed.", streaming: true };
+  const row = pane.locator(".chat-activity-line");
+  const peek = pane.locator("[data-thinking-peek]");
+  await replay(page, [prompt], true);
+  await expect(pane.locator("[data-prompt-rise]")).toHaveCount(0);
+  const start = (await row.boundingBox())!;
+
+  await replay(page, [prompt, { ...thought, streaming: true }], true);
+  await expect(peek.getByText("Thought 11", { exact: false })).toBeInViewport();
+  expect((await peek.boundingBox())!.height).toBeLessThan(120);
+  expect((await row.boundingBox())!).toMatchObject({ y: start.y, height: start.height });
+
+  await replay(page, [prompt, thought, read], true);
+  await expect(peek).toHaveCount(0);
+  await expect(pane.getByRole("button", { name: /^Show thinking/ })).toBeVisible();
+
+  await replay(page, [prompt, thought, read, reply], true);
+  await expect(pane.locator('[data-fold-state="closing"]')).toHaveCount(1);
+  await expect(pane.locator('[data-fold-state="closing"]')).toHaveCount(0);
+  await expect(pane.locator(".execution-row")).toHaveCount(0);
+  expect((await row.boundingBox())!).toMatchObject({ y: start.y, height: start.height });
+});
+
+test("keeps the waiting line above the step that needs approval", async ({ page }) => {
+  const pane = await openLanding(page);
+  await replay(page, [
+    { id: "ask", role: "user", text: "Run the tests.", startedAt: Date.now() - 5000 },
+    { id: "read", role: "tool", text: "Read list.tsx", tool: { kind: "read", status: "completed" } },
+    { id: "run", role: "tool", text: "npm test", tool: { kind: "execute", status: "pending" }, approval: { requestId: 4 } },
+  ], true);
+  const line = (await pane.getByText("Waiting for approval", { exact: true }).last().boundingBox())!;
+  const allow = (await pane.getByRole("button", { name: "Allow", exact: true }).first().boundingBox())!;
+  expect(line.y).toBeLessThan(allow.y);
+});
+
 test("styles markdown in the composer without changing text metrics", async ({
   page,
 }) => {
@@ -458,4 +494,54 @@ test("mentions a linked screen by name in the composer",async({page})=>{
   await expect(row).toBeVisible({timeout:5000});
   await field.press("Enter");
   await expect(field).toHaveValue('@canvas:"Checkout summary" ');
+});
+
+test("composer fades clipped text and keeps its menu on the box edges", async ({ page }) => {
+  const pane = await openLanding(page);
+  const box = pane.locator("[data-composer-box]");
+  const field = box.locator(".cd-field");
+  const input = box.locator("textarea");
+  await input.fill("One line");
+  await expect(field).not.toHaveAttribute("data-more-above");
+  await expect(field).not.toHaveAttribute("data-more-below");
+  await input.fill(Array.from({ length: 14 }, (_, i) => `Line ${i}`).join("\n"));
+  await input.evaluate((el) => { el.scrollTop = 0; });
+  await expect(field).toHaveAttribute("data-more-below", "");
+  await expect(field).not.toHaveAttribute("data-more-above");
+  await input.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(field).toHaveAttribute("data-more-above", "");
+  await expect(field).not.toHaveAttribute("data-more-below");
+
+  await input.fill("");
+  await input.pressSequentially("/");
+  const menu = pane.locator("[data-skill-picker]");
+  await expect(menu).toBeVisible();
+  await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const menuBox = (await menu.boundingBox())!;
+  const boxBox = (await box.boundingBox())!;
+  expect(Math.abs(menuBox.x - boxBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(menuBox.width - boxBox.width)).toBeLessThanOrEqual(1);
+  expect(menuBox.y + menuBox.height).toBeLessThan(boxBox.y);
+});
+
+test("queued message actions appear on hover and on keyboard focus", async ({ page }) => {
+  await page.goto("/tests/browser/session-pane.html");
+  await page.waitForFunction(() => "setReplayBlocks" in window);
+  await page.evaluate(() =>
+    (window as any).setReplayBlocks([{ id: "u", role: "user", text: "Current task" }], true, [
+      { id: "a", text: "First", attachments: [] },
+      { id: "b", text: "Second", attachments: [] },
+    ]),
+  );
+  const row = page.locator("[data-queue-message]").first();
+  const edit = row.getByRole("button", { name: "Edit queued message" });
+  await page.mouse.move(2, 2);
+  await expect(edit).toHaveCSS("opacity", "0");
+  await expect(row.getByRole("button", { name: "Steer", exact: true })).toHaveCSS("opacity", "1");
+  await row.hover();
+  await expect(edit).toHaveCSS("opacity", "1");
+  await page.mouse.move(2, 2);
+  await expect(edit).toHaveCSS("opacity", "0");
+  await edit.focus();
+  await expect(edit).toHaveCSS("opacity", "1");
 });

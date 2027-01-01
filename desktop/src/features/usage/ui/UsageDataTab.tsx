@@ -38,7 +38,7 @@ export function UsageDataTab({
   );
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <UsageCard title="Local usage data" flush>
         <DataRow label="History since">
           <span className="tabular-nums text-[12px] text-content/75">
@@ -148,7 +148,7 @@ export function UsageDataTab({
         Based on recorded turns on this device. USD estimates use list prices and are not billed spend.
       </p>
 
-      <details className="group rounded-xl border border-content/10 bg-content/3 open:bg-content/3">
+      <details className="usage-card group rounded-xl border border-content/10 bg-content/3 open:bg-content/3">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-[12px] font-medium text-content/70 transition-colors hover:bg-content/5 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <ChevronDown
             className="size-3.5 shrink-0 text-content/45 transition-transform duration-150 group-open:rotate-180"
@@ -194,7 +194,7 @@ function DataRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b border-content/5 px-4 py-3 last:border-b-0">
+    <div className="flex flex-wrap items-center gap-3 border-b border-content/5 px-5 py-3.5 last:border-b-0">
       <div className="min-w-0 flex-1">
         <div className="text-[12px] font-medium text-content">{label}</div>
         {description ? (

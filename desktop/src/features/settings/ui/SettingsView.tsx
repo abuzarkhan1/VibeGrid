@@ -32,6 +32,10 @@ const ConnectionsSettings = lazySurface(async () => {
   const module = await import("../../connections/ui/ConnectionsSettings");
   return { default: module.ConnectionsSettings };
 });
+const MobileSettings = lazySurface(async () => {
+  const module = await import("../../mobile/MobileSettings");
+  return { default: module.MobileSettings };
+});
 const McpSettings = lazySurface(async () => {
   const module = await import("./McpSettings");
   return { default: module.McpSettings };
@@ -51,6 +55,10 @@ const SkillsPage = lazySurface(async () => {
 const WorktreesPage = lazySurface(async () => {
   const module = await import("../../source-control/ui/WorktreesPage");
   return { default: module.WorktreesPage };
+});
+const ProfilePage = lazySurface(async () => {
+  const module = await import("../../profile/ui/ProfilePage");
+  return { default: module.ProfilePage };
 });
 const GeneralPage = lazySurface(async () => {
   const module = await import("./pages/general");
@@ -125,6 +133,7 @@ import { useActiveTheme } from "../../themes/library";
 
 export function preloadSettingsPages(): Promise<unknown> {
   return Promise.all([
+    ProfilePage.preload(),
     GeneralPage.preload(),
     ChatPage.preload(),
     InboxPage.preload(),
@@ -337,6 +346,7 @@ export function SettingsView({
   );
 
   const pages: Record<Exclude<SettingsSectionId, "skills">, ReactNode> = {
+    profile: <ProfilePage />,
     general: (
       <GeneralPage
         onOpenWhatsNew={onOpenWhatsNew}
@@ -345,6 +355,7 @@ export function SettingsView({
       />
     ),
     connections: <ConnectionsSettings />,
+    mobile: <MobileSettings />,
     appearance: <AppearancePage appearance={appearance} />,
     chat: <ChatPage />,
     keybindings: <KeybindingsPage />,
@@ -438,10 +449,12 @@ export function SettingsView({
             className="@container/settings min-h-0 flex-1 overflow-y-auto overscroll-none"
           >
             <div className="settings-page settings-page-enter">
-              <PageHeader
-                title={settingsSectionLabel(section)}
-                description={settingsSectionDescription(section)}
-              />
+              {section === "profile" ? null : (
+                <PageHeader
+                  title={settingsSectionLabel(section)}
+                  description={settingsSectionDescription(section)}
+                />
+              )}
               {pages[section]}
             </div>
           </div>

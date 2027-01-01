@@ -1,0 +1,55 @@
+import type { ComponentType } from "react"
+import type { RouteName } from "./routes"
+
+type Load = () => ComponentType
+
+export const PAIRING: Partial<Record<RouteName, Load>> = {
+  Network: () => require("../screens/Network").Network,
+  Scan: () => require("../screens/Scan").Scan,
+  ManualPair: () => require("../screens/ManualPair").ManualPair,
+  PairStatus: () => require("../screens/PairStatus").PairStatus,
+  Troubleshoot: () => require("../screens/Troubleshoot").Troubleshoot,
+  Appearance: () => require("../screens/Appearance").Appearance,
+  ThemeEditor: () => require("../screens/ThemeEditor").ThemeEditor,
+  Accessibility: () => require("../screens/Accessibility").Accessibility,
+  Updates: () => require("../screens/Updates").Updates,
+  HelpSupport: () => require("../screens/HelpSupport").HelpSupport,
+  AboutLicenses: () => require("../screens/AboutLicenses").AboutLicenses,
+  WhatsNew: () => require("../screens/WhatsNew").WhatsNew,
+}
+
+export const PAIRED: Partial<Record<RouteName, Load>> = {
+  ...PAIRING,
+  Project: () => require("../screens/Project").Project,
+  Thread: () => require("../screens/Thread").Thread,
+  Changes: () => require("../screens/Changes").Changes,
+  Diff: () => require("../screens/Diff").Diff,
+  NewChat: () => require("../screens/NewChat").NewChat,
+  Connection: () => require("../screens/Connection").Connection,
+  Search: () => require("../screens/Search").Search,
+  Files: () => require("../screens/Files").Files,
+  Reader: () => require("../screens/Reader").Reader,
+  Editor: () => require("../screens/Editor").Editor,
+  Alerts: () => require("../screens/Alerts").Alerts,
+  GitReview: () => require("../screens/GitReview").GitReview,
+  Terminal: () => require("../screens/Terminal").Terminal,
+  Preview: () => require("../screens/Preview").Preview,
+  Computers: () => require("../screens/Computers").Computers,
+  AgentActivity: () => require("../screens/AgentActivity").AgentActivity,
+  ProviderSettings: () => require("../screens/ProviderSettings").ProviderSettings,
+  UsageQuota: () => require("../screens/UsageQuota").UsageQuota,
+  Crew: () => require("../screens/Crew").Crew,
+  Subagent: () => require("../screens/Subagent").Subagent,
+  Tasks: () => require("../screens/Tasks").Tasks,
+  AttachmentPreview: () => require("../screens/AttachmentPreview").AttachmentPreview,
+  ImageViewer: () => require("../screens/ImageViewer").ImageViewer,
+  ArtifactViewer: () => require("../screens/ArtifactViewer").ArtifactViewer,
+  SessionDetails: () => require("../screens/SessionDetails").SessionDetails,
+  Archived: () => require("../screens/Archived").Archived,
+  Bookmarks: () => require("../screens/Bookmarks").Bookmarks,
+  SecurityPrivacy: () => require("../screens/SecurityPrivacy").SecurityPrivacy,
+  DeviceHistory: () => require("../screens/DeviceHistory").DeviceHistory,
+  StorageCache: () => require("../screens/StorageCache").StorageCache,
+  Automations: () => require("../screens/Automations").Automations,
+  ShareDraft: () => require("../screens/ShareDraft").ShareDraft,
+}

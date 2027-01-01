@@ -2,6 +2,7 @@ import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { findModel } from "../../sessions/model/models";
 import { orchestrator } from "../model/orchestration";
 import {
+  orchestrationTaskDone,
   orchestrationTaskLabel,
   type OrchestrationSummary,
 } from "../model/orchestrationSummary";
@@ -76,9 +77,7 @@ export function OrchestrationSidebarAgents({
       setPending(false);
     }
   };
-  const done = summary.tasks.filter(
-    (task) => task.status === "completed",
-  ).length;
+  const done = summary.tasks.filter(orchestrationTaskDone).length;
   const action =
     "rounded px-1.5 py-0.5 text-[11px] text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-35";
   const solidAction =
@@ -177,7 +176,7 @@ export function OrchestrationSidebarAgents({
                         ? "text-state-danger"
                         : working
                           ? "text-state-working"
-                          : task.status === "completed"
+                          : orchestrationTaskDone(task)
                             ? "text-state-done"
                             : "text-content-muted"
                   }`}
@@ -189,7 +188,7 @@ export function OrchestrationSidebarAgents({
                     <CircleAlert className="size-3" strokeWidth={1.75} />
                   ) : working ? (
                     <TerminalSpinner className="inline-block w-3 select-none text-center text-[11px] leading-none text-state-working" />
-                  ) : task.status === "completed" ? (
+                  ) : orchestrationTaskDone(task) ? (
                     <Check className="size-3" strokeWidth={2.25} />
                   ) : null}
                   {tree && working ? null : <span>{label}</span>}
@@ -282,6 +281,19 @@ export function OrchestrationSidebarAgents({
                 Open blocker
               </button>
             )}
+            <button
+              type="button"
+              className={action}
+              disabled={pending}
+              title="End this run. Changes that were not accepted stay out of your project."
+              onClick={() =>
+                void perform(async () => {
+                  await orchestrator.stopForSession(leadId);
+                })
+              }
+            >
+              Stop run
+            </button>
             <button
               type="button"
               className={action}

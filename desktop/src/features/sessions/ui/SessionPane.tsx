@@ -1171,11 +1171,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
                   visible={visible}
                   onOpenProject={onOpenLandingProject ? () => void changeProject(onOpenLandingProject) : undefined}
                   onGeneralChat={onGeneralChat}
-                  onInsertPrompt={
-                    workspaceSwitchingSessionId === session.id
-                      ? undefined
-                      : (text) => addSelectionToChat(text, "plain")
-                  }
                   cwd={projectless ? "~" : session.cwd}
                   recents={recents}
                   onSelectProject={remote ? undefined : selectProject}

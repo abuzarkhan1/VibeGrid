@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/mobile/v1/change.schema.json",
+  "title": "ChangePage",
+  "type": "object",
+  "properties": {
+    "changes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Change"
+      },
+      "maxItems": 500
+    },
+    "cursor": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+    }
+  },
+  "required": [
+    "changes",
+    "cursor"
+  ],
+  "additionalProperties": true,
+  "$defs": {
+    "Change": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "epoch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "revision": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "kind": {
+          "enum": [
+            "summary",
+            "block",
+            "pending",
+            "resolved",
+            "finished",
+            "invalidate"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "epoch",
+        "projectId",
+        "revision",
+        "kind"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

@@ -16,9 +16,10 @@ pub enum Kind {
     Minimax,
     Alysis,
     Stepcode,
+    Codebuddy,
 }
 impl Kind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Claude,
         Self::Codex,
         Self::Cursor,
@@ -35,6 +36,7 @@ impl Kind {
         Self::Minimax,
         Self::Alysis,
         Self::Stepcode,
+        Self::Codebuddy,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -54,6 +56,7 @@ impl Kind {
             Self::Minimax => "minimax",
             Self::Alysis => "alysis",
             Self::Stepcode => "stepcode",
+            Self::Codebuddy => "codebuddy",
         }
     }
     pub fn label(self) -> &'static str {
@@ -74,6 +77,7 @@ impl Kind {
             Self::Minimax => "MiniMax Code",
             Self::Alysis => "Alysis Code",
             Self::Stepcode => "Step Code",
+            Self::Codebuddy => "WorkBuddy Code",
         }
     }
     pub fn parse(id: &str) -> Option<Self> {
@@ -141,6 +145,7 @@ impl Kind {
             Self::Minimax => "MiniMax Code CLI",
             Self::Alysis => "Alysis Code CLI",
             Self::Stepcode => "Step Code CLI",
+            Self::Codebuddy => "WorkBuddy Code CLI",
         }
     }
     fn install_command(self) -> Option<&'static str> {
@@ -160,6 +165,7 @@ impl Kind {
             #[cfg(not(windows))]
             Self::Devin => Some("curl -fsSL https://cli.devin.ai/install.sh | bash"),
             Self::Alysis => Some("pipx install alysis-code"),
+            Self::Codebuddy => Some("npm install -g @tencent-ai/codebuddy-code"),
             #[cfg(windows)]
             Self::Stepcode => {
                 Some("irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex")

@@ -1,138 +1,294 @@
 .release-dialog {
-  --release-inset: clamp(16px, 5vw, 26px);
-  border-radius: 16px;
+  --release-inset: clamp(16px, 4vw, 26px);
+  --release-line: color-mix(in srgb, var(--color-content) 9%, transparent);
   color: var(--color-content);
   font-family: var(--font-sans);
   font-size: var(--app-font-size-ui);
+  border-radius: 18px;
+}
+div:has(> .release-dialog-full) {
+  width: min(740px, calc(100vw - 24px));
+}
+.release-dialog-full {
+  height: min(660px, calc(100dvh - 32px));
 }
 .release-dialog .modal-panel-content > header + div {
   display: flex;
+  flex: 1;
   flex-direction: column;
   overflow: hidden;
 }
 .release-dialog .modal-panel-content > header button {
   color: var(--color-content);
-  background: color-mix(in srgb, var(--color-background-base) 52%, transparent);
+  background: color-mix(in srgb, var(--color-background-base) 60%, transparent);
   border-radius: 50%;
 }
 .release-dialog .modal-panel-content > header button:hover {
   background: var(--color-background-base);
 }
+
 .release-masthead {
   position: relative;
   isolation: isolate;
   flex: none;
-  padding: 24px 52px 21px var(--release-inset);
-  border-bottom: 1px solid var(--color-stroke);
+  padding: 30px 56px 24px var(--release-inset);
+  overflow: hidden;
+  border-bottom: 1px solid var(--release-line);
 }
 .release-masthead::before {
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: url("../../assets/wallpapers/liquid-glass.jpg") right 23% / 72%
-    auto no-repeat;
-  mask-image: linear-gradient(
-    100deg,
-    transparent 34%,
-    black 78%,
-    transparent 106%
-  );
+  background: url("../../assets/wallpapers/liquid-glass.jpg") right 23% / cover
+    no-repeat;
+  mask-image: linear-gradient(100deg, transparent 30%, black 82%);
   filter: grayscale(0.82);
-  opacity: 0.68;
+  opacity: 0.62;
 }
 .theme-light .release-masthead::before {
   mix-blend-mode: multiply;
   opacity: 0.32;
 }
-.release-masthead h3 {
-  font-size: 1.85em;
-  font-weight: 600;
-  letter-spacing: -0.038em;
-  line-height: 1.15;
+html[data-design="signature"] .release-masthead::before {
+  background: var(--vg-sky);
+  mask-image: none;
+  mix-blend-mode: normal;
+  filter: none;
+  opacity: 1;
 }
-.release-masthead p {
+.release-masthead h3,
+.release-page h2 {
+  font-size: 1.85em;
+  font-weight: 620;
+  line-height: 1.15;
+  letter-spacing: -0.034em;
+}
+.release-masthead p,
+.release-page header p {
   display: flex;
   flex-wrap: wrap;
   gap: 0 8px;
-  color: var(--color-content-muted);
   margin-top: 7px;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+  color: var(--color-content-muted);
   font-size: var(--app-font-size-ui-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-.release-content {
+
+.release-reader {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
+}
+.release-reader:has(.release-topics) {
+  grid-template-columns: 188px minmax(0, 1fr);
+}
+.release-topics {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 14px 10px 14px calc(var(--release-inset) - 10px);
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.release-topics::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--topic-w, 0);
+  height: var(--topic-h, 0);
+  background: color-mix(in srgb, var(--color-content) 9%, transparent);
+  border-radius: 8px;
+  transform: translate(var(--topic-x, 0), var(--topic-y, 0));
+  transition:
+    transform var(--motion-duration-panel) var(--motion-ease-panel),
+    width var(--motion-duration-panel) var(--motion-ease-panel),
+    height var(--motion-duration-panel) var(--motion-ease-panel);
+}
+.release-topics button {
+  position: relative;
+  flex: none;
+  padding: 6px 10px;
+  color: var(--color-content-muted);
+  font-size: var(--app-font-size-ui-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: start;
+  border-radius: 8px;
+  transition: color var(--motion-duration-fast) var(--motion-ease-out);
+}
+.release-topics button:is(:hover, [aria-current="true"]) {
+  color: var(--color-content);
+}
+.release-topics button:focus-visible,
+.release-actions button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -2px;
+}
+.release-actions .release-done:focus-visible {
+  outline-offset: 2px;
+}
+
+.release-content {
+  min-width: 0;
+  min-height: 0;
   padding-inline: var(--release-inset);
-  outline-offset: -3px;
+  overflow: auto;
   overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+  scrollbar-width: thin;
   user-select: text;
   -webkit-user-select: text;
   container-type: inline-size;
 }
+.release-content:focus-visible {
+  outline: 2px solid var(--color-ring);
+}
+.release-reader .release-content {
+  mask-image: linear-gradient(
+    transparent,
+    black 14px calc(100% - 20px),
+    transparent
+  );
+}
+.release-highlights {
+  padding-block: 6px 4px;
+}
 .release-highlights > div {
   display: grid;
-  grid-template-columns: 8.4em 1fr;
+  grid-template-columns: 9.6em 1fr;
   gap: 16px;
-  padding-block: 13px;
-  line-height: 1.52;
+  padding-block: 12px;
+  line-height: 1.5;
+  animation: release-rise 420ms calc(90ms + var(--row, 0) * 35ms)
+    var(--motion-ease-out) backwards;
 }
 .release-highlights > div + div {
-  border-top: 1px solid var(--color-stroke);
+  border-top: 1px solid var(--release-line);
 }
 .release-highlights dt {
-  font-weight: 500;
-  letter-spacing: -0.012em;
+  font-weight: 600;
+  letter-spacing: -0.008em;
 }
 .release-highlights dd {
   color: var(--color-content-muted);
   text-wrap: pretty;
 }
-.release-dialog .whats-new-md.agent-markdown {
-  padding-block: 19px;
+.release-more {
+  padding: 12px 0 18px;
+  color: var(--color-content-muted);
+  font-size: var(--app-font-size-ui-sm);
+  border-top: 1px solid var(--release-line);
+}
+
+.release-article {
+  padding-block: 20px 28px;
+}
+.release-article > p {
+  margin-bottom: 6px;
+  color: var(--color-content-muted);
+}
+.release-article section + section {
+  margin-top: 26px;
+}
+.release-article h4 {
+  margin-bottom: 8px;
+  font-size: 1.12em;
+  font-weight: 620;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+}
+.release-article .whats-new-md.agent-markdown {
+  color: color-mix(in srgb, var(--color-content) 80%, var(--color-background-base));
   font-size: inherit;
-  line-height: 1.55;
+  line-height: 1.58;
   overflow-wrap: anywhere;
 }
-.release-dialog .whats-new-md.agent-markdown [data-streamdown="heading-3"] {
-  font-size: 1.08em;
-  letter-spacing: -0.015em;
-  text-transform: none;
+.release-article .whats-new-md.agent-markdown strong {
   color: var(--color-content);
+  font-weight: 600;
 }
+.release-article .whats-new-md.agent-markdown ul {
+  margin: 0;
+  padding-inline-start: 16px;
+}
+.release-article .whats-new-md.agent-markdown li + li {
+  margin-top: 6px;
+}
+.release-article .whats-new-md.agent-markdown li::marker {
+  color: color-mix(in srgb, var(--color-content) 40%, transparent);
+}
+.release-reader,
+.release-masthead h3 {
+  animation: release-rise 320ms var(--motion-ease-out) backwards;
+}
+.release-masthead::before {
+  animation: release-settle 900ms var(--motion-ease-out) backwards;
+}
+
+.release-page {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding: 40px 32px;
+  color: var(--color-content);
+  font-size: var(--app-font-size-ui-lg);
+}
+.release-page header {
+  padding-bottom: 20px;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--color-content) 9%, transparent);
+}
+
 .release-actions {
   display: flex;
   flex: none;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
   padding: 14px var(--release-inset);
-  border-top: 1px solid var(--color-stroke);
+  border-top: 1px solid var(--release-line);
 }
 .release-actions button {
   display: inline-flex;
+  gap: 5px;
   align-items: center;
   justify-content: center;
-  gap: 4px;
   min-height: 32px;
-  font-weight: 500;
+  padding-inline: 10px;
+  margin-inline-start: -10px;
   color: var(--color-content-muted);
-  border-radius: 7px;
+  font-weight: 500;
+  border-radius: 9px;
   transition:
-    color 140ms,
-    background-color 140ms;
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    scale var(--motion-duration-base) var(--motion-ease-out);
+}
+.release-actions button > svg {
+  transition: translate var(--motion-duration-base) var(--motion-ease-out);
 }
 .release-actions button:hover {
   color: var(--color-content);
 }
+.release-actions button:hover > svg {
+  translate: 2px 0;
+}
+.release-actions button:active {
+  scale: 0.97;
+}
 .release-actions .release-done {
   margin-inline-start: auto;
-  background: var(--color-content);
-  color: var(--color-background-base);
   padding-inline: 19px;
+  color: var(--color-background-base);
+  background: var(--color-content);
 }
 .release-actions .release-done:hover {
   color: var(--color-background-base);
@@ -142,11 +298,42 @@
     var(--color-background-base)
   );
 }
+html[data-design="signature"] .release-actions .release-done {
+  border-radius: 999px;
+}
+
+@keyframes release-rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes release-settle {
+  from {
+    opacity: 0;
+    scale: 1.06;
+  }
+}
+
 @container (width < 30em) {
   .release-highlights > div {
     grid-template-columns: 1fr;
     gap: 3px;
-    padding-block: 12px;
+    padding-block: 11px;
+  }
+}
+@media (max-width: 640px) {
+  .release-reader:has(.release-topics) {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .release-topics {
+    flex-direction: row;
+    padding: 8px calc(var(--release-inset) - 10px);
+    border-bottom: 1px solid var(--release-line);
+  }
+  .release-topics button {
+    white-space: nowrap;
   }
 }
 @media (max-height: 540px) {
@@ -157,11 +344,27 @@
     padding-block: 9px;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .release-dialog *,
+  .release-dialog *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+html[data-motion="reduced"] .release-dialog,
+html[data-motion="reduced"] .release-dialog *,
+html[data-motion="reduced"] .release-dialog *::before {
+  animation: none !important;
+  transition: none !important;
+}
 @media (forced-colors: active) {
   .release-masthead::before {
     display: none;
   }
   .release-actions button {
     border: 1px solid ButtonText;
+  }
+  .release-topics button[aria-current="true"] {
+    outline: 2px solid Highlight;
   }
 }

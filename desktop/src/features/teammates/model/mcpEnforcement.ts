@@ -89,6 +89,11 @@ export const FALLBACK_MCP_ENFORCEMENT_INFO: readonly McpEnforcementInfo[] = [
     mode: "blocked",
     mechanism: "Fail-closed: step --mode acp has no MCP config override flags",
   },
+  {
+    provider: "codebuddy",
+    mode: "blocked",
+    mechanism: "Fail-closed: codebuddy --acp has no verified per-server MCP deny flags",
+  },
 ];
 
 function isValidMode(mode: unknown): mode is McpEnforcementMode {

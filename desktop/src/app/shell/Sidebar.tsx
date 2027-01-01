@@ -90,7 +90,7 @@ import type { OpenFileFn } from "../../features/search/model/search";
 import { sessionDisplayTitle } from "../../features/sessions/model/session";
 import { ParticleText } from "../../shared/ui/ParticleText";
 import { nextUnseenFinishedSessions } from "../../features/sessions/model/sessionDone";
-import { orchestrationTaskLabel } from "../../features/orchestration/model/orchestrationSummary";
+import { orchestrationTaskDone, orchestrationTaskLabel } from "../../features/orchestration/model/orchestrationSummary";
 import {
   orderedSessionActionIds,
   pruneSessionSelection,
@@ -219,7 +219,7 @@ import {
   upcomingReminderSessionIds,
   type SessionReminder,
 } from "../../features/sessions/model/sessionReminders";
-import { SidebarUpdateFooter, UpdateRailProgress } from "./SidebarUpdate";
+import { SidebarUpdateFooter, UpdateRailButton } from "./SidebarUpdate";
 import { SourceControl } from "../../features/source-control/ui/SourceControl";
 import { WorkingTreeDiffSurface } from "../../features/source-control/ui/workingTreeDiffSurface";
 import { DockTerminalPane } from "../../features/terminal/ui/DockTerminalPane";
@@ -2794,11 +2794,13 @@ function SidebarComponent({
               onSelect={onSelectAgent}
               bottomSpacing={compactRailVisible}
             />
-            <SidebarUpdateFooter
-              update={updateNotice}
-              onOpenWhatsNew={onOpenWhatsNew}
-              onDismissUpdate={onDismissUpdate}
-            />
+            {compactRailVisible ? null : (
+              <SidebarUpdateFooter
+                update={updateNotice}
+                onOpenWhatsNew={onOpenWhatsNew}
+                onDismissUpdate={onDismissUpdate}
+              />
+            )}
             <div className="flex shrink-0 flex-col gap-px p-2 empty:hidden">
               {!compactProjectRail ? (
                 <SettingsQuickMenu onOpenSettings={onOpenSettings} onSelectSection={onSelectSettingsSection} />
@@ -2940,6 +2942,9 @@ function SidebarComponent({
           onSelectSettingsSection={onSelectSettingsSection}
           onTogglePanel={onToggleProjectRail}
           onLeaveActive={onGoBack}
+          updateNotice={updateNotice}
+          onOpenWhatsNew={onOpenWhatsNew}
+          onDismissUpdate={onDismissUpdate}
           titleBarAbove={titleBarAbove}
           monos={railMonos}
           monoViewActive={monoViewActive}
@@ -3372,6 +3377,9 @@ function CompactProjectRail({
   onSelectSettingsSection,
   onTogglePanel,
   onLeaveActive,
+  updateNotice,
+  onOpenWhatsNew,
+  onDismissUpdate,
   titleBarAbove,
   monos,
   monoViewActive = false,
@@ -3419,6 +3427,9 @@ function CompactProjectRail({
   onSelectSettingsSection?: (section: SettingsSectionId) => void;
   onTogglePanel?: () => void;
   onLeaveActive?: () => void;
+  updateNotice?: InstalledUpdate | null;
+  onOpenWhatsNew?: (version: string) => void;
+  onDismissUpdate?: () => void;
   titleBarAbove: boolean;
   monos?: MonoRailProps;
   monoViewActive?: boolean;
@@ -3488,7 +3499,6 @@ function CompactProjectRail({
         data-compact-rail-actions
         className="flex w-full shrink-0 flex-col items-center gap-1.5 py-1.5"
       >
-        <UpdateRailProgress />
         <CompactRailAction
           label="New session"
           icon={Plus}
@@ -3663,6 +3673,11 @@ function CompactProjectRail({
       </div>
       <div className="min-h-2 flex-1" />
       <div className="flex w-full flex-col items-center gap-1 py-1.5">
+        <UpdateRailButton
+          update={updateNotice}
+          onOpenWhatsNew={onOpenWhatsNew}
+          onDismissUpdate={onDismissUpdate}
+        />
         <SettingsQuickMenu compact onOpenSettings={onOpenSettings} onSelectSection={onSelectSettingsSection} />
       </div>
       {inboxMenu ? (
@@ -4880,8 +4895,7 @@ export const SessionCard = memo(function SessionCard({
     cardShown.current = true;
   }, []);
   const orchestrationDone =
-    orchestration?.tasks.filter((task) => task.status === "completed").length ??
-    0;
+    orchestration?.tasks.filter(orchestrationTaskDone).length ?? 0;
   const title = sessionDisplayTitle(session.title, session.harness);
   const gitLabel = session.worktreeRemoved
     ? NO_BRANCH_LABEL
@@ -5574,7 +5588,7 @@ export const SessionCard = memo(function SessionCard({
                           ? "text-state-waiting-fg"
                           : label === "Working"
                             ? "text-state-working"
-                            : task.status === "completed"
+                            : orchestrationTaskDone(task)
                               ? "text-state-done"
                               : "text-content-muted"
                       }`}

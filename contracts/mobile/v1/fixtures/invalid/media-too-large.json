@@ -1,0 +1,9 @@
+{
+  "schema": "media#/$defs/OpenUpload",
+  "value": {
+    "projectId": "p1",
+    "name": "a.png",
+    "mimeType": "image/png",
+    "size": 10485761
+  }
+}

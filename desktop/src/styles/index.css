@@ -4,6 +4,7 @@
 @import "./settings.css";
 @import "./liquidGlass.css";
 @import "./solidThemes.css";
+@import "./usage.css";
 @import "../features/themes/signature/signature.css";
 @source not "../../orca";
 @source "../../node_modules/streamdown/dist/*.js";
@@ -2089,12 +2090,8 @@ html.theme-light [data-composer-box] {
   box-shadow: 0 2px 4px rgb(26 36 50 / 4%), 0 10px 32px -8px rgb(60 48 30 / 12%);
 }
 
-html:not(.theme-glass) [data-composer-shell]:focus-within {
-  background: color-mix(in srgb, var(--color-content) 4%, transparent);
-}
-
 html:not(.theme-glass) [data-composer-box]:not(.chat-input-drop-target, [data-composer-editing]):focus-within {
-  border-color: color-mix(in srgb, var(--color-content) 32%, transparent);
+  border-color: color-mix(in srgb, var(--color-content) 26%, transparent);
 }
 
 html.theme-light .agent-chat-composer {
@@ -3214,12 +3211,12 @@ html.theme-light .mono-pill {
 
 .zen-phase-root > .zen-phase-step,
 .zen-phase-root .zen-phase-step {
-  padding-left: 22px;
+  padding-left: 28px;
 }
 
 .zen-phase-root .zen-phase-step::before,
 .zen-phase-root .zen-phase-step::after {
-  left: 7px;
+  left: 10px;
 }
 
 .zen-phase-step::before {
@@ -3330,30 +3327,8 @@ html.theme-light .mono-pill {
   border-bottom-left-radius: 8px;
 }
 
-.zen-fold-drop,
-.zen-fold-rail {
-  position: relative;
-}
-
-.zen-fold-drop::after,
-.zen-fold-rail::before {
-  position: absolute;
-  width: 1px;
-  background: color-mix(in srgb, var(--color-content) 22%, transparent);
-  content: "";
-}
-
-.zen-fold-drop::after {
-  inset: auto auto -6px 15px;
-  height: 9px;
-}
-
-.zen-fold-rail::before {
-  inset: 0 auto 0 23px;
-}
-
-.zen-fold-tail::before {
-  bottom: 6px;
+.zen-fold-prose {
+  padding-inline-start: 28px;
 }
 
 .zen-fold-prose .agent-markdown > :not(:last-child) {
@@ -3489,7 +3464,7 @@ html.theme-light .mono-pill {
 @keyframes zen-step-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(4px);
     -webkit-mask-position: 0 0;
     mask-position: 0 0;
   }
@@ -4280,6 +4255,14 @@ html.has-chat-background:not(.theme-glass) {
     opacity: 0.35;
   }
 }
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--reveal-x) var(--reveal-y));
+  }
+  to {
+    clip-path: circle(var(--reveal-reach) at var(--reveal-x) var(--reveal-y));
+  }
+}
 @keyframes canvas-agent-rain {
   0% {
     opacity: 0;
@@ -4298,6 +4281,18 @@ html.has-chat-background:not(.theme-glass) {
   html:not([data-motion="reduced"])::view-transition-group(root) {
     animation-duration: 220ms;
     animation-timing-function: ease-out;
+  }
+  html[data-theme-reveal]:not([data-motion="reduced"]) {
+    &::view-transition-old(root) {
+      z-index: 0;
+      animation: none;
+      mix-blend-mode: normal;
+    }
+    &::view-transition-new(root) {
+      z-index: 1;
+      mix-blend-mode: normal;
+      animation: theme-reveal 620ms cubic-bezier(.3, .1, .1, 1) both;
+    }
   }
   html:not([data-motion="reduced"]) .modal-panel {
     animation-duration: 255ms;

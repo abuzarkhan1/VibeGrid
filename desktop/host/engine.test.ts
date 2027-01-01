@@ -60,6 +60,20 @@ function setup(harness: "codex" | "claude" = "codex") {
   };
 }
 
+it("shows a failed turn's error once, whether or not the provider already reported it", async () => {
+  for (const reported of [true, false]) {
+    const { engine, store, provider, id } = setup();
+    vi.mocked(provider.send).mockImplementationOnce(async (input) => {
+      if (reported) input.onEvent({ type: "session.error", message: "No credits" });
+      throw new Error("No credits");
+    });
+    engine.command({ type: "send", commandId: "send", sessionId: id, text: "Work" });
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    const { blocks } = store.session(id).session;
+    expect(blocks.filter(({ text }) => text === "No credits")).toHaveLength(1);
+  }
+});
+
 describe("projectless remote chats", () => {
   it("allocates a private folder under the host's data directory", async () => {
     const { engine, store, turns, directory } = setup();

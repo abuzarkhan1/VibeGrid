@@ -76,10 +76,34 @@ export async function readAppVersion(): Promise<string> {
   }
 }
 
-type UpdaterState = { snapshot: UpdaterSnapshot; dialogOpen: boolean };
+const SNOOZED_UPDATE_KEY = "vibegrid.snoozedUpdate";
+
+function readSnoozedUpdate(): string | undefined {
+  try {
+    return window.localStorage.getItem(SNOOZED_UPDATE_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSnoozedUpdate(key?: string) {
+  try {
+    if (key) window.localStorage.setItem(SNOOZED_UPDATE_KEY, key);
+    else window.localStorage.removeItem(SNOOZED_UPDATE_KEY);
+  } catch {
+    return;
+  }
+}
+
+type UpdaterState = {
+  snapshot: UpdaterSnapshot;
+  dialogOpen: boolean;
+  snoozed?: string;
+};
 const initialState: UpdaterState = {
   snapshot: { phase: "idle", currentVersion: "…" },
   dialogOpen: false,
+  snoozed: readSnoozedUpdate(),
 };
 let state = initialState;
 const listeners = new Set<() => void>();
@@ -91,7 +115,12 @@ function change(next: Partial<UpdaterState>) {
   for (const listener of listeners) listener();
 }
 
-function publish(snapshot: UpdaterSnapshot) {
+function publish(next: UpdaterSnapshot) {
+  const { availableVersion, notes } = state.snapshot;
+  const snapshot =
+    notes && !next.notes && next.availableVersion === availableVersion
+      ? { ...next, notes }
+      : next;
   change({ snapshot });
   return snapshot;
 }
@@ -115,6 +144,22 @@ export function showUpdateDialog() {
 
 export function dismissUpdateDialog() {
   change({ dialogOpen: false });
+}
+
+export function updateSnoozeKey({ availableVersion, restartRequired }: UpdaterSnapshot) {
+  return restartRequired ? `${availableVersion}:restart` : availableVersion;
+}
+
+export function snoozeUpdate() {
+  const snoozed = updateSnoozeKey(state.snapshot);
+  if (!snoozed) return;
+  writeSnoozedUpdate(snoozed);
+  change({ snoozed, dialogOpen: false });
+}
+
+export function resumeUpdate() {
+  writeSnoozedUpdate();
+  change({ snoozed: undefined });
 }
 
 export function updateIsBusy(snapshot: UpdaterSnapshot) {
@@ -299,6 +344,7 @@ export function installPendingUpdate(): Promise<UpdaterSnapshot> {
   const snapshot = state.snapshot;
   if (updateIsBusy(snapshot) || !snapshot.availableVersion) return Promise.resolve(snapshot);
 
+  if (state.snoozed) resumeUpdate();
   installing = Promise.resolve().then(() => performInstall(snapshot)).finally(() => { installing = undefined; });
   return installing;
 }

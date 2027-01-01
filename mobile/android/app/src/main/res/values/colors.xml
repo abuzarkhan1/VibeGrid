@@ -1,0 +1,7 @@
+<resources>
+    <color name="canvas">#FFFFFF</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text">#17202B</color>
+    <color name="muted">#475569</color>
+    <color name="icon_background">#17181B</color>
+</resources>

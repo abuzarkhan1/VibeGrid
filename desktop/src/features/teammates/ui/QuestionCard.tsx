@@ -1,5 +1,5 @@
 import {CrewBlockCard} from "./CrewBlockCard";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "../styles/teammates.css";
 import type { UserQuestionPrompt, UserQuestionReply } from "../../sessions/model/userQuestion";
 
@@ -39,11 +39,14 @@ export function QuestionCard({
   prompt,
   onReply,
   elevated = true,
+  inline = false,
 }: {
   readonly prompt: UserQuestionPrompt;
   readonly onReply: (requestId: number, reply: UserQuestionReply) => void;
   readonly elevated?: boolean | undefined;
+  readonly inline?: boolean | undefined;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [custom, setCustom] = useState<Record<string, string>>({});
@@ -75,6 +78,7 @@ export function QuestionCard({
     const handler = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
+      if (inline && !(target && rootRef.current?.contains(target))) return;
       if (target?.closest('[role="dialog"], [role="alertdialog"]')) {
         if (!target.closest('[aria-label="Question from teammate"]')) return;
       }
@@ -135,21 +139,11 @@ export function QuestionCard({
   };
 
   return (
+    <div ref={rootRef} className="contents">
     <CrewBlockCard title={prompt.title || current.header || "Question"} icon="?" tone="accent" elevated={!!elevated} ariaLabel="Question from teammate">
-      <div className="tm-card__head">
-        <div className="flex items-center gap-2">
-          {questions.length > 1 ? (
-            <span className="tm-card__meta">Question {page + 1} of {questions.length}</span>
-          ) : null}
-          <button
-            type="button"
-            className="tm-btn tm-btn--ghost tm-btn--sm"
-            onClick={() => onReply(prompt.requestId, { kind: "skipped" })}
-          >
-            Skip
-          </button>
-        </div>
-      </div>
+      {questions.length > 1 ? (
+        <span className="tm-card__meta">Question {page + 1} of {questions.length}</span>
+      ) : null}
 
       {questions.length > 1 ? (
         <div className="tm-question__dots" role="tablist" aria-label="Question pages">
@@ -203,8 +197,17 @@ export function QuestionCard({
       ) : null}
 
       <div className="tm-card__foot">
-        <span className="text-[11px] text-content-muted">You can also just type your answer below.</span>
-        <div className="flex items-center gap-2">
+        {inline ? null : (
+          <span className="text-[11px] text-content-muted">You can also just type your answer below.</span>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            className="tm-btn tm-btn--ghost tm-btn--sm"
+            onClick={() => onReply(prompt.requestId, { kind: "skipped" })}
+          >
+            Skip
+          </button>
           {page > 0 ? (
             <button type="button" className="tm-btn tm-btn--sm" onClick={() => setPage((p) => p - 1)}>
               Back
@@ -221,5 +224,6 @@ export function QuestionCard({
         </div>
       </div>
     </CrewBlockCard>
+    </div>
   );
 }

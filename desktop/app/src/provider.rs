@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 mod acp;
 pub mod auth_status;
 pub mod cli_profiles;
+mod codebuddy;
 mod commands;
 pub use commands::{
     compact, discover_commands, native_invocation, native_prompt, prepare_prompt, supports_compact,
@@ -1696,7 +1697,14 @@ fn run_operation(
             }
         }
         kind if kind.is_pi() => pi::configure(&mut command, &request, probe || command_probe),
-        _ => acp::configure(&mut command, &request)?,
+        _ => {
+            acp::configure(&mut command, &request)?;
+            // EXTERNAL(WorkBuddy Code): Without this flag every probe adds a session to the
+            // user's history.
+            if request.kind == Kind::Codebuddy && (probe || command_probe) {
+                command.arg("--no-session-persistence");
+            }
+        }
     }
     command
         .current_dir(

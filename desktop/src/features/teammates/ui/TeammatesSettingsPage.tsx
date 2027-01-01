@@ -134,9 +134,6 @@ export function TeammatesSettingsPage({
       return "right";
     }
   });
-  const isNonMacDesktop =
-    typeof navigator !== "undefined" &&
-    /(win|linux)/i.test(navigator.platform || navigator.userAgent);
   const [keepAwake, setKeepAwake] = useState(() => {
     try {
       return localStorage.getItem("vibegrid:crew-keep-awake") === "1";
@@ -171,9 +168,9 @@ export function TeammatesSettingsPage({
     if (!isTauri() || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    void listen("crew_reliability_changed", (event) => {
-      if (cancelled || !event.payload || typeof event.payload !== "object") return;
-      const payload = event.payload as {
+    const apply = (state: unknown) => {
+      if (cancelled || !state || typeof state !== "object") return;
+      const payload = state as {
         keepAwake?: unknown;
         keepAwakeOnBattery?: unknown;
         quitGuard?: unknown;
@@ -214,7 +211,9 @@ export function TeammatesSettingsPage({
         } catch {
         }
       }
-    })
+    };
+    void invoke("crew_get_reliability_state").then(apply).catch(() => {});
+    void listen("crew_reliability_changed", (event) => apply(event.payload))
       .then((fn) => {
         if (cancelled) fn();
         else unlisten = fn;
@@ -548,24 +547,25 @@ export function TeammatesSettingsPage({
         <Row
           id="crew-launch-at-login"
           label="Launch at login"
-          description={
-            isNonMacDesktop
-              ? "macOS LaunchAgent autostart is currently available on macOS only."
-              : "Automatically start VibeGrid when you sign in on macOS so Crew watches stay online."
-          }
+          description="Start VibeGrid when you sign in to this computer so Crew watches stay online."
         >
           <Toggle
             label="Launch at login"
             on={launchAtLogin}
-            disabled={isNonMacDesktop}
             onChange={(on) => {
-              setLaunchAtLogin(on);
-              try {
-                localStorage.setItem("vibegrid:crew-launch-at-login", on ? "1" : "0");
-              } catch {
-              }
+              const show = (enabled: boolean) => {
+                setLaunchAtLogin(enabled);
+                try {
+                  localStorage.setItem("vibegrid:crew-launch-at-login", enabled ? "1" : "0");
+                } catch {
+                }
+              };
+              show(on);
               if (isTauri()) {
-                void invoke("crew_set_launch_at_login", { enabled: on }).catch(() => {});
+                void invoke("crew_set_launch_at_login", { enabled: on }).catch((reason) => {
+                  show(!on);
+                  setError(String(reason));
+                });
               }
             }}
           />

@@ -22,13 +22,8 @@ html[data-design="signature"] {
     inset 0 1px 0 #ffffff1f, 0 0 0 0.5px #000, 0 8px 20px -6px #0009,
     0 32px 72px -20px #000d;
   --vg-scrim: #05070b8c;
-  --vg-view: radial-gradient(
-      ellipse 75% 320px at 50% -60px,
-      #26374f 0%,
-      transparent 100%
-    )
-    no-repeat var(--color-background-base);
-  --vg-rail-bg: linear-gradient(#1b222c, var(--color-rail) 280px);
+  --vg-view: var(--color-background-base);
+  --vg-rail-bg: var(--color-rail);
   --vg-pastel-1: #18303f;
   --vg-pastel-2: #29243f;
   --vg-pastel-3: #3b2a1d;
@@ -410,14 +405,6 @@ html[data-design="signature"] {
   }
 
   & [data-app-usage] {
-    --color-amber-400: var(--color-chart-4);
-    --color-amber-500: var(--color-chart-4);
-    --color-emerald-400: var(--color-chart-3);
-    --color-emerald-500: var(--color-chart-3);
-    --color-sky-400: var(--color-chart-1);
-    --color-sky-500: var(--color-chart-1);
-    --color-indigo-400: var(--color-chart-2);
-    --color-indigo-500: var(--color-chart-2);
     & .bg-state-done {
       background-color: var(--color-chart-3);
     }

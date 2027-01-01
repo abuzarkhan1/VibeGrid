@@ -51,6 +51,14 @@ describe("provider error fallback", () => {
     expect(usageLimitFromError(message)).toEqual({});
   });
 
+  it("tells spent credits apart from a limit that resets", () => {
+    expect(
+      usageLimitFromError(
+        "Quota exceeded: 429 Credits exhausted. Please visit the link below to purchase add-on packs",
+      ),
+    ).toEqual({ outOfCredits: true });
+  });
+
   it.each([
     "429: rate limit exceeded, retry in 3 seconds",
     "Server overloaded",

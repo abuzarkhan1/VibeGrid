@@ -1,3 +1,4 @@
+import { decisionGate } from "../../features/mobile/gate";
 import { CANVAS_INCLUDED } from "../../features/canvas/model/canvasFeature";
 import { sessionConversationPage } from "../../features/agent-app/model/sessionConversation";
 import { useExternalWorkspace } from "../../features/external/hooks/useExternalWorkspace";
@@ -610,9 +611,14 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
   }, [onStop]);
 
   const onApproval = useCallback(
-    (sessionId: string, requestId: number, decision: ApprovalDecision) => {
+    (sessionId: string, requestId: number, decision: ApprovalDecision): boolean => {
       const session = sessionsRef.current.find((s) => s.id === sessionId);
-      if (!session || session.worktreeRemoved) return;
+      if (!session || session.worktreeRemoved) return false;
+      const target = session.blocks.find(
+        (block) => block.approval?.requestId === requestId && !block.approval.decided,
+      );
+      if (!decisionGate.claim(sessionId, `approval:${target?.id ?? ""}:${requestId}`))
+        return false;
       if (isVibeSession(sessionId)) {
         const asked = session.blocks.find(
           (block) => block.monoHabit && block.approval?.requestId === requestId,
@@ -638,27 +644,32 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
                 : "allow"
               : "cancelled",
           );
-          return;
+          return true;
         }
       }
       if (remoteProjectFor(session.cwd)) {
         remoteSessionActions(sessionId)?.approve(requestId, decision);
-        return;
+        return true;
       }
       respondHarnessApproval(session.harness, sessionId, requestId, decision);
+      return true;
     },
     [],
   );
 
   const onQuestionReply = useCallback(
-    (sessionId: string, requestId: number, reply: UserQuestionReply) => {
+    (sessionId: string, requestId: number, reply: UserQuestionReply): boolean => {
       const session = sessionsRef.current.find((s) => s.id === sessionId);
-      if (!session || session.worktreeRemoved) return;
+      if (!session || session.worktreeRemoved) return false;
+      const asked = session.pendingQuestion?.questions[0]?.id ?? "";
+      if (!decisionGate.claim(sessionId, `question:${asked}:${requestId}`))
+        return false;
       if (remoteProjectFor(session.cwd)) {
         remoteSessionActions(sessionId)?.answer(requestId, reply);
-        return;
+        return true;
       }
       respondHarnessQuestion(session.harness, sessionId, requestId, reply);
+      return true;
     },
     [],
   );

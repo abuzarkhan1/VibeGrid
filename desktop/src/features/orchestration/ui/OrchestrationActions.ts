@@ -23,6 +23,7 @@ export const OrchestrationActions = createContext<{
   ): void;
   confirm(leadId: string, blockId: string): Promise<void>;
   retry(leadId: string, blockId: string): void;
+  revise?(leadId: string, blockId: string, feedback: string): boolean;
   open(sessionId: string): void;
   openAgents?(workers: OrchestrationWorkerDetail[]): void;
 } | null>(null);

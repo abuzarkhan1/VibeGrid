@@ -69,10 +69,10 @@ export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
               event.stopPropagation();
               onRemove();
             }}
-            className={`grid shrink-0 place-items-center rounded-full text-content/70 hover:bg-content/15 hover:text-content ${
+            className={`grid shrink-0 place-items-center rounded-full transition-colors ${
               image
-                ? "absolute -right-1 -top-1 size-5 bg-content/20 opacity-100 shadow-sm"
-                : "size-4 text-content/40"
+                ? "attachment-remove absolute -right-1.5 -top-1.5 size-4.5"
+                : "size-4 text-content/50 hover:bg-content/15 hover:text-content"
             }`}
           >
             <X className="size-3" strokeWidth={2} />

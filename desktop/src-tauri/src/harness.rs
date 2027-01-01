@@ -1062,6 +1062,44 @@ fn resolve_stepcode() -> Option<PathBuf> {
 }
 
 #[tauri::command(async)]
+pub fn harness_resolve_codebuddy() -> Result<CursorBinary, String> {
+    resolve_codebuddy()
+        .map(|path| CursorBinary {
+            path: path.to_string_lossy().into_owned(),
+        })
+        .ok_or_else(|| {
+            "WorkBuddy Code CLI not found. Install it with `npm install -g @tencent-ai/codebuddy-code`, sign in with /login, then retry.".into()
+        })
+}
+
+fn resolve_codebuddy() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> =
+        std::env::split_paths(std::ffi::OsStr::new(&gui_search_path()))
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.join("codebuddy"))
+            .collect();
+    if let Some(home) = dirs_home() {
+        for dir in [".local/bin", ".npm-global/bin", ".bun/bin"] {
+            candidates.push(PathBuf::from(&home).join(dir).join("codebuddy"));
+        }
+    }
+    first_binary_matching(candidates, is_standalone_codebuddy)
+}
+
+// EXTERNAL(WorkBuddy desktop app): The app bundles its own `codebuddy` with a separate sign-in, so a
+// link to that copy is not the standalone CLI.
+fn is_standalone_codebuddy(path: &Path) -> bool {
+    path.canonicalize()
+        .unwrap_or_else(|_| path.to_path_buf())
+        .components()
+        .all(|part| {
+            Path::new(part.as_os_str())
+                .extension()
+                .is_none_or(|extension| extension != "app")
+        })
+}
+
+#[tauri::command(async)]
 pub fn harness_resolve_minimax() -> Result<CursorBinary, String> {
     resolve_minimax()
         .map(|path| CursorBinary {
@@ -2354,6 +2392,7 @@ fn is_harness_argv_token(part: &str) -> bool {
             | "mcode"
             | "alysis"
             | "step"
+            | "codebuddy"
             | "agy"
             | "agy_acp_server.par"
             | "pi"
@@ -2598,6 +2637,7 @@ fn resolve_harness_binary_default(provider: &str) -> Option<PathBuf> {
         "minimax" => resolve_minimax(),
         "alysis" => resolve_alysis(),
         "stepcode" => resolve_stepcode(),
+        "codebuddy" => resolve_codebuddy(),
         _ => None,
     }
 }
@@ -2646,6 +2686,7 @@ fn resolve_harness_binary_override(provider: &str, binary_path: &str) -> Result<
         "minimax" => &["mcode"],
         "alysis" => &["alysis"],
         "stepcode" => &["step"],
+        "codebuddy" => &["codebuddy"],
         _ => {
             return Err(format!(
                 "Unsupported configured harness provider: {provider}"
@@ -2780,6 +2821,7 @@ fn validate_configured_harness_binary_identity(
         "grok" => is_grok_agent(path),
         "alysis" => is_alysis_agent(path),
         "stepcode" => is_stepcode_agent(path),
+        "codebuddy" => is_standalone_codebuddy(path),
         _ => true,
     };
     if identity_valid {
@@ -5189,6 +5231,27 @@ mod reap_logic_tests {
         assert!(!is_legacy_orphaned_cursor_acp(
             "node /usr/local/bin/typescript-language-server --stdio"
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codebuddy_identity_rejects_the_copy_bundled_in_the_workbuddy_app() {
+        let dir = std::env::temp_dir().join(format!(
+            "vibegrid-codebuddy-identity-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bundled = dir.join("WorkBuddy AI.app/Contents/cli");
+        let standalone = dir.join("bin");
+        for folder in [&bundled, &standalone] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("codebuddy"), "").unwrap();
+        }
+        let link = dir.join("codebuddy");
+        std::os::unix::fs::symlink(bundled.join("codebuddy"), &link).unwrap();
+        assert!(!is_standalone_codebuddy(&link));
+        assert!(is_standalone_codebuddy(&standalone.join("codebuddy")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

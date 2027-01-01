@@ -24,3 +24,27 @@ test("appearance flyout changes the theme and opens appearance settings", async 
   await expect(page.locator("[data-app-settings]")).toBeVisible();
   await expect(page.getByRole("button", { name: "Appearance", exact: true }).first()).toHaveAttribute("aria-current", "true");
 });
+
+test("the menu checks for updates and settings open on the profile", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("vibegrid.settingsSection", "profile"));
+  await page.goto("/tests/browser/workspace-performance.html");
+  await expect(page.locator("[data-workspace-surface]")).toBeVisible({ timeout: 15_000 });
+  const trigger = page.getByRole("button", { name: /^Settings / }).first();
+  await trigger.click();
+  const menu = page.getByRole("menu", { name: "Settings and shortcuts" });
+  const update = menu.getByRole("menuitem", { name: /^(Check for updates|Checking for updates)/ });
+  await expect(update).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("update-menu-item.png") });
+  await update.click();
+  await expect(menu).toHaveCount(0);
+  const dialog = page.locator(".update-dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+
+  await trigger.click();
+  await menu.getByRole("menuitem", { name: /^All settings/ }).click();
+  const row = page.getByRole("button", { name: /^Profile, / });
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("[data-profile-page]")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("profile-settings.png") });
+});

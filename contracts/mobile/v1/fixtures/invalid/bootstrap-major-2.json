@@ -1,0 +1,37 @@
+{
+  "schema": "bootstrap",
+  "value": {
+    "protocol": {
+      "major": 2,
+      "minor": 0
+    },
+    "hostId": "h1",
+    "hostName": "Studio",
+    "desktopVersion": "0.20.0",
+    "epoch": "e1",
+    "ownerReady": true,
+    "grants": [
+      {
+        "projectId": "p1",
+        "capabilities": [
+          "view"
+        ]
+      }
+    ],
+    "features": [],
+    "projects": [
+      {
+        "id": "p1",
+        "name": "Shop",
+        "pinned": false,
+        "running": 0,
+        "waiting": 0,
+        "revision": "r"
+      }
+    ],
+    "sessions": [],
+    "pending": [],
+    "leases": [],
+    "cursor": "c1"
+  }
+}

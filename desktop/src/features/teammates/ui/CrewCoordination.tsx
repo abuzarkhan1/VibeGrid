@@ -10,8 +10,10 @@ import {
 } from "../model/crewCoordination";
 import { isRunning, draftCrewTask, TASK_VIEW } from "../model/crewTasks";
 import { openTeammateUi } from "../model/teammateUiBus";
-import { Mascot } from "../kit/Mascot";
+import { CrewRow, CrewSection, MateAvatar, StatusGlyph } from "./CrewKit";
+import { byAttention, crewStatus } from "../model/crewStatus";
 import { formatUsd, type TeammateUsageSummary } from "../model/teammateSpend";
+import { queueReasonLabel } from "./TaskCard";
 import type { Session } from "../../sessions/model/session";
 import type { TeammateTask } from "../model/types";
 
@@ -96,10 +98,13 @@ export function CrewCoordination({
     </button>
   );
   const notices = conflicts.map(({ path, tasks: affected }) => (
-    <article className="crew-overlap" key={affected[0]!.taskId + path}>
-      <strong>Review overlapping changes · {path}</strong>
-      <div className="crew-tools">{affected.map(taskLink)}</div>
+    <article className="crew-notice" key={affected[0]!.taskId + path}>
+      <span>
+        {affected.length} tasks are changing <code>{path}</code>
+      </span>
+      <div className="crew-notice__names">{affected.map(taskLink)}</div>
       <button
+        type="button"
         className="tm-btn tm-btn--sm"
         onClick={() =>
           draftCrewTask(
@@ -117,24 +122,38 @@ export function CrewCoordination({
       </button>
     </article>
   ));
-  if (summary)
+  if (summary) {
+    const today = brief.completed.filter((t) => crewStatus(t) === "done");
+    if (!today.length && !notices.length) return null;
     return (
-      <div className="crew-stack">
-        <details className="crew-brief">
-          <summary>
-            Today · {brief.completed.length} completed · {brief.failed.length}{" "}
-            failed · {brief.queue.length} queued
-          </summary>
-          {[...brief.failed, ...brief.completed, ...brief.queue].map(taskLink)}
-          {!brief.failed.length &&
-            !brief.completed.length &&
-            !brief.queue.length && (
-              <p>Start a task or run a playbook to see results here.</p>
-            )}
-        </details>
+      <div className="grid gap-3">
         {notices}
+        {today.length ? (
+          <CrewSection title="Finished today" count={today.length}>
+            <ul className="crew-ledger">
+              {today
+                .sort((a, b) => b.updatedAt - a.updatedAt)
+                .slice(0, 6)
+                .map((t) => (
+                  <li key={t.taskId}>
+                    <button
+                      type="button"
+                      onClick={() => openTeammateUi(t.teammateId, t.taskId)}
+                    >
+                      <StatusGlyph status={crewStatus(t)} />
+                      <span className="min-w-0">
+                        <span className="block truncate">{t.title}</span>
+                        <small>{owner(t.teammateId)}</small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </CrewSection>
+        ) : null}
       </div>
     );
+  }
   const taskRows = tasks
     .map((t) => ({ t, files: workFiles(t, sessions) }))
     .filter(({ t, files }) =>
@@ -142,13 +161,17 @@ export function CrewCoordination({
         .join(" ")
         .toLowerCase()
         .includes(filter.toLowerCase()),
-    );
+    )
+    .sort((a, b) => byAttention(a.t, b.t));
+  const mates = new Set(
+    delegations.flatMap((d) => [d.fromTeammateId, d.toTeammateId]),
+  );
   return (
-    <div className="crew-stack">
-      {notices}
+    <div className="grid gap-7">
+      {notices.length ? <div className="grid gap-2">{notices}</div> : null}
       {lead && (
         <form
-          className="crew-tools"
+          className="crew-toolbar"
           onSubmit={(e) => {
             e.preventDefault();
             void ask();
@@ -159,120 +182,182 @@ export function CrewCoordination({
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             aria-label="Question about team activity"
-            placeholder="Who is blocked? What changed today?"
+            placeholder="Ask Lead who is blocked or what changed today"
           />
           <button
             type="submit"
             title="Send recent task summaries, edited paths and daily spend to Lead"
-            className="tm-btn"
+            className="tm-btn tm-btn--sm"
             disabled={asking || !question.trim()}
           >
-            Ask {lead.name}
+            {asking ? "Asking…" : `Ask ${lead.name}`}
           </button>
         </form>
       )}
       {error && <p role="alert">{error}</p>}
-      <CrewHandoffGraph />
-      <h2 className="font-semibold">Live workload</h2>
-      <div className="crew-roster">
-        {profiles.map((p) => {
-          const own = tasks.filter((t) => t.teammateId === p.id);
-          const running = own.filter(isRunning);
-          const queue = own.filter((t) => t.state === "queued");
-          const free =
-            queue.length && running.length + queue.length > 1
-              ? availableOwner(
-                  profiles,
-                  tasks,
-                  queue[0]!.targetProjectCwd,
-                  p.id,
-                )
-              : null;
-          const cost = usage.find((row) => row.teammateId === p.id);
-          return (
-            <article key={p.id} className="crew-work">
-              <button
-                className="crew-tools"
-                onClick={() => openTeammateUi(p.id)}
-              >
-                <Mascot
-                  shape={p.mascot.shape}
-                  color={p.mascot.color}
-                  main={p.kind === "main"}
-                  mood={running.length ? "working" : p.status}
-                  size={32}
-                />
-                <strong>{p.name}</strong>
-              </button>
-              <small>
-                {running.length} running · {queue.length} queued ·{" "}
-                {cost
-                  ? formatUsd(cost.spentTodayUsd) + " today"
-                  : "No spend data"}
-              </small>
-              {running.map(taskLink)}
-              {free && (
-                <small>
-                  {free.name} is available.{" "}
-                  <button
-                    className="crew-link"
-                    onClick={() =>
-                      draftCrewTask("", free.id, queue[0]!.targetProjectCwd)
+      <CrewSection title="Workload" count={profiles.length}>
+        <ul className="crew-rows">
+          {profiles.map((p) => {
+            const own = tasks.filter((t) => t.teammateId === p.id);
+            const running = own.filter(isRunning);
+            const queue = own.filter((t) => t.state === "queued");
+            const blocked = own.filter((t) => t.state === "waiting");
+            const free =
+              queue.length && running.length + queue.length > 1
+                ? availableOwner(
+                    profiles,
+                    tasks,
+                    queue[0]!.targetProjectCwd,
+                    p.id,
+                  )
+                : null;
+            const cost = usage.find((row) => row.teammateId === p.id);
+            const now = blocked[0] ?? running[0];
+            return (
+              <CrewRow
+                key={p.id}
+                lead={
+                  <MateAvatar
+                    profile={p}
+                    size={32}
+                    mood={
+                      blocked.length
+                        ? "waiting"
+                        : running.length
+                          ? "working"
+                          : p.status
                     }
-                  >
-                    Assign new work
-                  </button>
-                </small>
-              )}
-            </article>
-          );
-        })}
-      </div>
-      <h2 className="font-semibold">Handoffs</h2>
-      {!delegations.length && (
-        <p className="text-content-muted">
-          When teammates delegate, open a connection to inspect the brief and
-          result.
-        </p>
-      )}
-      {[...delegations]
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .map((d) => (
-          <details key={d.delegationId} className="crew-brief">
-            <summary>
-              <span>{owner(d.fromTeammateId)}</span>
-              <span className="crew-edge" data-live={!d.settledAt}>
-                →
-              </span>
-              {owner(d.toTeammateId)} · {d.state}
-            </summary>
-            <p className="whitespace-pre-wrap">{d.brief}</p>
-            <p>{d.resultSummary}</p>
-            {tasks.filter((t) => d.taskIds.includes(t.taskId)).map(taskLink)}
-          </details>
-        ))}
-      <input
-        type="search"
-        aria-label="Find activity"
-        className="tm-input"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        placeholder="Search activity by file, person, task or status"
-      />
-      {taskRows.map(({ t, files }) => (
-        <div className="crew-work" key={t.taskId}>
-          {taskLink(t)}
-          <small>
-            {t.state} ·{" "}
-            {t.progress?.currentStep || t.resultSummary || t.queueReason}
-          </small>
-          {files.length > 0 && <code>{files.join(" · ")}</code>}
-        </div>
-      ))}
-      {!taskRows.length && <p>No matching activity.</p>}
-      <button className="tm-btn" onClick={() => openTeammateUi(TASK_VIEW)}>
-        Open task board
-      </button>
+                  />
+                }
+                title={p.name}
+                onOpen={() => openTeammateUi(p.id)}
+                meta={
+                  <>
+                    <span className="crew-clip">
+                      {now ? now.title : p.status === "paused" ? "Paused" : "Available"}
+                    </span>
+                    {queue.length ? <span>{queue.length} queued</span> : null}
+                    {cost?.spentTodayUsd ? (
+                      <span>{formatUsd(cost.spentTodayUsd)} today</span>
+                    ) : null}
+                  </>
+                }
+                actions={
+                  free ? (
+                    <button
+                      type="button"
+                      className="tm-btn tm-btn--sm"
+                      title={`${p.name} has queued work and ${free.name} is available`}
+                      onClick={() =>
+                        draftCrewTask("", free.id, queue[0]!.targetProjectCwd)
+                      }
+                    >
+                      Assign to {free.name}
+                    </button>
+                  ) : now ? (
+                    <button
+                      type="button"
+                      className="tm-btn tm-btn--sm tm-btn--ghost"
+                      onClick={() => openTeammateUi(now.teammateId, now.taskId)}
+                    >
+                      Open task
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="tm-btn tm-btn--sm tm-btn--ghost"
+                      onClick={() => draftCrewTask("", p.id)}
+                    >
+                      Assign task
+                    </button>
+                  )
+                }
+              />
+            );
+          })}
+        </ul>
+      </CrewSection>
+      <CrewSection title="Handoffs" count={delegations.length || undefined}>
+        {mates.size > 2 ? (
+          <div className="pt-3">
+            <CrewHandoffGraph />
+          </div>
+        ) : null}
+        {!delegations.length && (
+          <p className="crew-section__note">
+            When teammates delegate, the brief and the result appear here.
+          </p>
+        )}
+        {[...delegations]
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .map((d) => (
+            <details key={d.delegationId} className="crew-brief">
+              <summary>
+                <span className="font-medium">{owner(d.fromTeammateId)}</span>
+                <span className="crew-edge" data-live={!d.settledAt}>
+                  →
+                </span>
+                <span className="font-medium">{owner(d.toTeammateId)}</span>
+                <span className="ml-auto text-content-muted">{d.state}</span>
+              </summary>
+              <p className="whitespace-pre-wrap">{d.brief}</p>
+              {d.resultSummary ? <p>{d.resultSummary}</p> : null}
+              {tasks.filter((t) => d.taskIds.includes(t.taskId)).map(taskLink)}
+            </details>
+          ))}
+      </CrewSection>
+      <CrewSection
+        title="Activity"
+        aside={
+          <>
+            <input
+              type="search"
+              aria-label="Find activity"
+              className="tm-input h-7 w-48"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="File, person or status"
+            />
+            <button
+              type="button"
+              className="tm-btn tm-btn--sm tm-btn--ghost"
+              onClick={() => openTeammateUi(TASK_VIEW)}
+            >
+              Open task board
+            </button>
+          </>
+        }
+      >
+        <ul className="crew-rows">
+          {taskRows.map(({ t, files }) => (
+            <CrewRow
+              key={t.taskId}
+              lead={<StatusGlyph status={crewStatus(t)} label={crewStatus(t)} />}
+              title={t.title}
+              onOpen={() => openTeammateUi(t.teammateId, t.taskId)}
+              meta={
+                <>
+                  <span>{owner(t.teammateId)}</span>
+                  <span className="crew-clip" title={files.join("\n")}>
+                    {files.length
+                      ? files.join(", ")
+                      : t.progress?.attention ||
+                        t.resultSummary ||
+                        t.progress?.currentStep ||
+                        queueReasonLabel(t.queueReason) ||
+                        t.state}
+                  </span>
+                </>
+              }
+            />
+          ))}
+        </ul>
+        {!taskRows.length && (
+          <p className="crew-section__note">
+            {filter.trim() ? "No matching activity." : "No tasks yet."}
+          </p>
+        )}
+      </CrewSection>
     </div>
   );
 }

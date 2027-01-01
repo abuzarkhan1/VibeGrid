@@ -1,0 +1,6 @@
+{
+  "schema": "media#/$defs/FinishUpload",
+  "value": {
+    "sha256": "zz"
+  }
+}

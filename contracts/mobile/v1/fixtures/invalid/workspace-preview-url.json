@@ -1,0 +1,11 @@
+{
+  "schema": "workspace#/$defs/Previews",
+  "value": {
+    "previews": [
+      {
+        "id": "../secret",
+        "origin": "http://localhost:3000"
+      }
+    ]
+  }
+}

@@ -158,10 +158,10 @@ export function TopProjectsCard({
                   {row.totals.turns === 1 ? "turn" : "turns"}
                 </span>
               </div>
-              <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-content/10">
+              <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-usage-accent/15">
                 <span
                   data-project-bar-fill={row.key}
-                  className="block h-full rounded-full bg-accent/60"
+                  className="block h-full rounded-full bg-usage-accent"
                   style={{
                     width: `${max > 0 ? (row.totals.total / max) * 100 : 0}%`,
                   }}
@@ -183,8 +183,8 @@ function Table({
   minWidth?: string;
 }) {
   return (
-    <div className="-mx-4 overflow-x-auto px-4">
-      <table className={`w-full ${minWidth} text-[11px]`}>{children}</table>
+    <div className="-mx-5 overflow-x-auto px-5">
+      <table className={`w-full ${minWidth} text-[12px]`}>{children}</table>
     </div>
   );
 }
@@ -198,7 +198,7 @@ function Head({
 }) {
   return (
     <th
-      className={`pb-2 text-[10px] font-medium uppercase tracking-wide text-content/60 ${left ? "text-left" : "text-right"}`}
+      className={`pb-2 text-[11px] font-medium text-content-muted ${left ? "text-left" : "text-right"}`}
     >
       {children}
     </th>
@@ -219,7 +219,7 @@ function Cell({
   return (
     <td
       title={title}
-      className={`py-2 text-content/65 ${left ? "text-left" : ""} ${numeric ? "text-right tabular-nums" : ""}`}
+      className={`py-2.5 text-content/70 ${left ? "text-left" : ""} ${numeric ? "text-right tabular-nums" : ""}`}
     >
       {children}
     </td>

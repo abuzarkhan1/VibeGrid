@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/mobile/v1/pair.schema.json",
+  "title": "Pair",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/PairStart"
+    },
+    {
+      "$ref": "#/$defs/PairStarted"
+    },
+    {
+      "$ref": "#/$defs/PairPoll"
+    },
+    {
+      "$ref": "#/$defs/PairStatus"
+    },
+    {
+      "$ref": "#/$defs/Challenge"
+    },
+    {
+      "$ref": "#/$defs/Challenged"
+    },
+    {
+      "$ref": "#/$defs/Prove"
+    },
+    {
+      "$ref": "#/$defs/Token"
+    }
+  ],
+  "$defs": {
+    "PairStart": {
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "secret": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z2-7]{10}$"
+        },
+        "publicJwk": {
+          "type": "object",
+          "properties": {
+            "kty": {
+              "const": "EC"
+            },
+            "crv": {
+              "const": "P-256"
+            },
+            "x": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "y": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          },
+          "required": [
+            "kty",
+            "crv",
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60,
+          "minLength": 1
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "publicJwk",
+        "label",
+        "protocol"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "inviteId",
+            "secret"
+          ]
+        },
+        {
+          "required": [
+            "code"
+          ]
+        }
+      ]
+    },
+    "PairStarted": {
+      "type": "object",
+      "properties": {
+        "pendingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "pollSecret": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "expiresAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "hostName": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "pendingId",
+        "pollSecret",
+        "nonce",
+        "words",
+        "expiresAt",
+        "hostId",
+        "hostName"
+      ],
+      "additionalProperties": true
+    },
+    "PairPoll": {
+      "type": "object",
+      "properties": {
+        "pendingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "pollSecret": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        }
+      },
+      "required": [
+        "pendingId",
+        "pollSecret"
+      ],
+      "additionalProperties": false
+    },
+    "PairStatus": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "pending",
+            "denied",
+            "cancelled",
+            "approved",
+            "expired"
+          ]
+        },
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": true
+    },
+    "Challenge": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "additionalProperties": false
+    },
+    "Challenged": {
+      "type": "object",
+      "properties": {
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        },
+        "audience": {
+          "type": "string",
+          "maxLength": 300,
+          "minLength": 1
+        },
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "expiresInMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "nonce",
+        "audience",
+        "hostId",
+        "expiresInMs"
+      ],
+      "additionalProperties": true
+    },
+    "Prove": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        }
+      },
+      "required": [
+        "deviceId",
+        "nonce",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "Token": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,1024}$"
+        },
+        "expiresInMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "token",
+        "expiresInMs"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

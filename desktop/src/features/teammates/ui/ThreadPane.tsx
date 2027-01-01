@@ -2,7 +2,7 @@ import {openUrl} from "@tauri-apps/plugin-opener";
 import {CrewBriefing} from "./CrewBriefing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../styles/teammates.css";
-import { Clock, Laptop, Lock, Mic, Settings, Square, WandSparkles, X } from "../../../shared/ui/icons";
+import { Clock, Laptop, Lock, Mic, Plus, Settings, Square, WandSparkles, X } from "../../../shared/ui/icons";
 import type { Attachment, HarnessId, Session } from "../../sessions/model/session";
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import type { TeammateCard, TeammateProfile } from "../model/types";
@@ -80,6 +80,7 @@ export function ThreadPane({
   infoOpen,
   onToggleInfo,
   onSection,
+  onNewThread,
   onOpenTask,
   onOpenInWorkspace,
   onStop,
@@ -108,6 +109,7 @@ export function ThreadPane({
   readonly composerFocusToken?: number | undefined;
   readonly infoOpen: boolean;
   readonly onSection?: (tab:"memory"|"activity")=>void;
+  readonly onNewThread?: (() => void) | undefined;
   readonly onToggleInfo: () => void;
   readonly onOpenTask: (taskId: string) => void;
   readonly onOpenInWorkspace: (sessionId: string) => void;
@@ -427,6 +429,7 @@ export function ThreadPane({
     <section
       className="tm-thread-pane flex min-w-0 flex-1 flex-col"
       data-has-composer="true"
+      data-sectioned={onSection ? "true" : undefined}
       aria-label={`Chat with ${profile.name}`}
     >
       <div className="tm-thread-pane__top">
@@ -448,9 +451,24 @@ export function ThreadPane({
               main={profile.kind === "main"}
             />
             <span className="tm-name-pill__name">{profile.name}</span>
-            {profile.role ? <span className="tm-name-pill__role hidden sm:inline">{profile.role}</span> : null}
+            <span className="tm-name-pill__role hidden sm:inline" title={session.cwd}>
+              {onSection
+                ? [running ? "Working" : profile.status === "paused" ? "Paused" : "", session.cwd?.split(/[\\/]/).filter((part)=>part && part!=="~").pop()].filter(Boolean).join(" · ") || profile.role
+                : profile.role}
+            </span>
           </button>
           <div className="tm-thread-controls">
+            {onSection ? (
+              <div className="crew-chat-tabs" role="group" aria-label={`${profile.name} details`}>
+                <button type="button" className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>onSection("activity")}>
+                  Tasks{ownActiveTasks.length ? <span className="crew-count">{ownActiveTasks.length}</span> : null}
+                </button>
+                {latestChange ? (
+                  <button type="button" className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>setShowDiff(true)}>Changes</button>
+                ) : null}
+                <button type="button" className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>onSection("memory")}>Memory</button>
+              </div>
+            ) : null}
             {guardrailSummary.length > 0 ? (
               <button
                 type="button"
@@ -489,6 +507,17 @@ export function ThreadPane({
                 <Square className="size-3.5 fill-current" />
               </button>
             ) : null}
+            {onNewThread ? (
+              <button
+                type="button"
+                className="tm-icon-btn"
+                title="New side thread"
+                aria-label="New side thread"
+                onClick={onNewThread}
+              >
+                <Plus className="size-4" />
+              </button>
+            ) : null}
             <button
               type="button"
               className="tm-icon-btn"
@@ -522,12 +551,6 @@ export function ThreadPane({
         </div>
       </div>
 
-      {onSection&&<div className="crew-tools crew-chat-tabs">
-        <span className="truncate mr-auto" title={session.cwd}>{running?"Working":profile.status} · {session.cwd?.split("/").pop()} · {session.harness}</span>
-        <button className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>onSection("activity")}>Tasks {ownActiveTasks.length||""}</button>
-        {latestChange&&<button className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>setShowDiff(true)}>Changes</button>}
-        <button className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>onSection("memory")}>Memory</button>
-      </div>}
       {profile.kind==="main"&&onSection&&<CrewBriefing/>}
       {showDiff&&latestChange&&<TaskDiffModal task={latestChange} onClose={()=>setShowDiff(false)}/>}
       <div className="tm-thread-body relative">

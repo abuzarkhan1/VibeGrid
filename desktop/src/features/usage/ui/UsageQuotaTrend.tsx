@@ -13,8 +13,8 @@ import {
 import type { QuotaPoint, QuotaSnapshotInput } from "../model/usageApi";
 import { EmptyNote, SourceBadge, UsageCard } from "./UsagePrimitives";
 
-const WIDTH = 720;
-const HEIGHT = 160;
+const WIDTH = 1040;
+const HEIGHT = 220;
 const PAD_TOP = 10;
 const PAD_BOTTOM = 20;
 const PAD_LEFT = 34;
@@ -148,7 +148,7 @@ export function UsageQuotaTrend({
           </span>
           <svg
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            className="mx-auto block h-auto w-full max-w-[720px] focus-visible:outline-2 focus-visible:outline-ring"
+            className="block h-auto w-full rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
             role="img"
             tabIndex={0}
             aria-label={`Quota used percent for ${option.label}. Use arrow keys to inspect samples.`}
@@ -266,11 +266,11 @@ function Plot({
           </g>
         );
       })}
-      <path d={area} className="fill-accent/10" />
+      <path d={area} className="fill-usage-accent/12" />
       <path
         d={line}
-        className="fill-none stroke-accent"
-        strokeWidth={1.5}
+        className="fill-none stroke-usage-accent"
+        strokeWidth={2}
         strokeLinejoin="round"
         strokeLinecap="round"
       />
@@ -283,21 +283,24 @@ function Plot({
             y2={baseline}
             stroke="currentColor"
             strokeOpacity={0.25}
-            strokeDasharray="3 3"
-          />
+                      />
           <circle
             cx={x(inspected.capturedAt)}
             cy={y(inspected.usedPercent)}
-            r={3.5}
-            className="fill-accent"
+            r={4.5}
+            className="fill-usage-accent"
+            stroke="var(--color-background-base)"
+            strokeWidth={2}
           />
         </g>
       ) : null}
       <circle
         cx={x(latest.capturedAt)}
         cy={y(latest.usedPercent)}
-        r={2.5}
-        className="fill-accent"
+        r={4.5}
+        className="fill-usage-accent"
+        stroke="var(--color-background-base)"
+        strokeWidth={2}
       />
       <text
         x={PAD_LEFT}

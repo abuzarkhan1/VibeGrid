@@ -441,6 +441,7 @@ async function resolveHarnessBinary(
     minimax: "harness_resolve_minimax",
     alysis: "harness_resolve_alysis",
     stepcode: "harness_resolve_stepcode",
+    codebuddy: "harness_resolve_codebuddy",
   };
   return invoke(command[provider]);
 }
@@ -513,6 +514,10 @@ export function resolveMinimaxBinary(binaryPath?: string | null): Promise<{ path
 
 export function resolveStepcodeBinary(binaryPath?: string | null): Promise<{ path: string; args: string[] }> {
   return resolveHarnessBinary("stepcode", binaryPath).then(({ path, args }) => ({ path, args: args ?? ["--mode", "acp"] }));
+}
+
+export function resolveCodebuddyBinary(binaryPath?: string | null): Promise<{ path: string; args: string[] }> {
+  return resolveHarnessBinary("codebuddy", binaryPath).then(({ path, args }) => ({ path, args: args ?? ["--acp"] }));
 }
 
 export function resolveAlysisBinary(binaryPath?: string | null): Promise<{ path: string; args: string[] }> {

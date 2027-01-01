@@ -1,5 +1,7 @@
 import { SIGNATURE_CHANGE, SIGNATURE_ID } from "../../themes/signature/definition";
 import { signatureAnsi } from "../../themes/signature/terminal";
+import { getActive, subscribeThemes } from "../../themes/library";
+import { ansiColors } from "../../themes/theme";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
@@ -130,6 +132,7 @@ const ANSI_LIGHT = {
 };
 
 function terminalTheme(light: boolean) {
+  const custom = getActive();
   return {
     background: "#00000000",
     foreground: cssColor("var(--color-content)", light ? "#2e2e2e" : "#e8eef2"),
@@ -141,7 +144,9 @@ function terminalTheme(light: boolean) {
       : "rgba(255,255,255,0.08)",
     ...(document.documentElement.dataset.design === SIGNATURE_ID
       ? signatureAnsi[light ? "light" : "dark"]
-      : light ? ANSI_LIGHT : ANSI_DARK),
+      : custom
+        ? ansiColors(custom, light ? "light" : "dark")
+        : light ? ANSI_LIGHT : ANSI_DARK),
   };
 }
 
@@ -456,6 +461,12 @@ export function TerminalView({
       term.options.theme = terminalTheme(isLightScheme());
     };
     window.addEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+    let paintedTheme = getActive();
+    const unsubscribeThemes = subscribeThemes(() => {
+      if (getActive() === paintedTheme) return;
+      paintedTheme = getActive();
+      onSchemeChange();
+    });
     window.addEventListener(SIGNATURE_CHANGE, onSchemeChange);
 
     term.attachCustomWheelEventHandler(() => {
@@ -541,6 +552,7 @@ export function TerminalView({
       host.removeEventListener("copy", onCopy);
       host.removeEventListener("paste", onPaste);
       window.removeEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+      unsubscribeThemes();
       motionObserver.disconnect();
       reduced.removeEventListener("change", updateBlink);
       window.removeEventListener(SIGNATURE_CHANGE, onSchemeChange);

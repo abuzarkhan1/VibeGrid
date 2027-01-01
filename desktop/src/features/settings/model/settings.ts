@@ -19,8 +19,10 @@ import { CANVAS_INCLUDED } from "../../canvas/model/canvasFeature";
 const SECTION_KEY = "vibegrid.settingsSection";
 
 export type SettingsSectionId =
+  | "profile"
   | "general"
   | "connections"
+  | "mobile"
   | "appearance"
   | "keybindings"
   | "chat"
@@ -55,6 +57,13 @@ export type SettingsSection = {
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
+    id: "profile",
+    group: "app",
+    label: "Profile",
+    description: "Your name, activity and token use in VibeGrid.",
+    keywords: "me name avatar photo activity heatmap streak tokens models stats",
+  },
+  {
     id: "general",
     group: "app",
     label: "General",
@@ -70,6 +79,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
       "Run agents on your other machines.",
     keywords:
       "ssh remote host machine server environment always on",
+  },
+  {
+    id: "mobile",
+    group: "app",
+    label: "Mobile",
+    description: "Use this computer's sessions from your Android phone.",
+    keywords: "phone android tailscale pair qr remote device",
   },
   {
     id: "appearance",
@@ -216,6 +232,18 @@ export type SettingsEntry = {
 };
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
+  {
+    id: "mobile-access",
+    section: "mobile",
+    label: "Phone access",
+    keywords: "android tailscale private https pair qr",
+  },
+  {
+    id: "mobile-login",
+    section: "mobile",
+    label: "Open VibeGrid at login",
+    keywords: "startup launch autostart boot",
+  },
   {
     id: "anonymous-analytics",
     section: "general",

@@ -1,0 +1,497 @@
+:root {
+  --update-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --update-done: color-mix(in oklab, var(--color-state-done) 68%, var(--color-content));
+  --update-line: color-mix(in srgb, var(--color-content) 9%, transparent);
+}
+
+.update-glyph {
+  --glyph-ink: var(--color-content);
+  position: relative;
+  display: grid;
+  flex: none;
+  width: var(--glyph-size, 30px);
+  height: var(--glyph-size, 30px);
+  color: var(--glyph-ink);
+  border-radius: 50%;
+  transition:
+    width var(--motion-duration-panel) var(--motion-ease-panel),
+    height var(--motion-duration-panel) var(--motion-ease-panel),
+    color var(--motion-duration-panel) var(--motion-ease-out);
+}
+.update-glyph[data-quiet] {
+  --glyph-size: 20px;
+  --glyph-ink: var(--color-content-muted);
+}
+.update-glyph[data-symbol="check"] {
+  --glyph-ink: var(--update-done);
+}
+.update-glyph[data-symbol="alert"] {
+  --glyph-ink: var(--color-danger-fg);
+}
+.update-glyph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.update-glyph :is(circle, path) {
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.update-glyph .update-glyph-track {
+  stroke: color-mix(in srgb, currentColor 18%, transparent);
+  fill: color-mix(in srgb, currentColor 6%, transparent);
+}
+.update-glyph-arc {
+  stroke-dasharray: 100 100;
+  transition:
+    stroke var(--motion-duration-panel) var(--motion-ease-out),
+    stroke-dashoffset 420ms var(--motion-ease-out),
+    opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+.update-glyph[data-symbol="arrow"] .update-glyph-arc {
+  stroke: var(--color-accent);
+}
+html[data-design="signature"] .update-glyph[data-symbol="arrow"] .update-glyph-arc {
+  stroke: var(--color-state-working);
+}
+.update-glyph[data-update-kind="downloading"] .update-glyph-arc {
+  transition-duration: 260ms;
+  transition-timing-function: linear;
+}
+.update-glyph-orbit {
+  transform-origin: 18px 18px;
+}
+.update-glyph-orbit[data-turning] {
+  animation: update-turn 1s linear infinite;
+}
+.update-glyph :is(.update-glyph-arrow, .update-glyph-check, .update-glyph-alert) {
+  opacity: 0;
+  scale: 0.6;
+  transform-origin: 18px 18px;
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    scale var(--motion-duration-panel) var(--motion-ease-out),
+    translate var(--motion-duration-panel) var(--motion-ease-out);
+}
+.update-glyph .update-glyph-check {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+}
+.update-glyph[data-symbol="arrow"] .update-glyph-arrow,
+.update-glyph[data-symbol="check"] .update-glyph-check,
+.update-glyph[data-symbol="alert"] .update-glyph-alert {
+  opacity: 1;
+  scale: 1;
+}
+.update-glyph[data-symbol="check"] .update-glyph-check {
+  stroke-dashoffset: 0;
+  transition:
+    opacity 90ms 160ms linear,
+    scale 420ms 160ms var(--update-spring),
+    stroke-dashoffset 340ms 180ms var(--motion-ease-out);
+}
+.update-glyph::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+.update-glyph[data-symbol="check"]::after {
+  animation: update-bloom 700ms 220ms var(--motion-ease-out) backwards;
+}
+:is(.update-card, .update-rail-button):hover
+  .update-glyph[data-update-kind="available"]
+  .update-glyph-arrow {
+  translate: 0 1.5px;
+}
+
+.update-footer {
+  padding: 8px;
+}
+.update-card {
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+  color: var(--color-content);
+  background: color-mix(in srgb, var(--color-content) 5%, transparent);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 0 0 1px var(--update-line),
+    inset 0 1px color-mix(in srgb, var(--color-content) 5%, transparent);
+  transition: background-color var(--motion-duration-base) var(--motion-ease-out);
+}
+.update-card:hover {
+  background: color-mix(in srgb, var(--color-content) 7%, transparent);
+}
+html[data-design="signature"].theme-light .update-card {
+  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+  &:hover {
+    background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  }
+}
+.update-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  text-align: start;
+  border-radius: 12px;
+  transition: padding var(--motion-duration-panel) var(--motion-ease-panel);
+}
+.update-card[data-quiet] .update-card-header {
+  padding-block: 7px;
+}
+.update-card:has(.update-card-dismiss) .update-card-title {
+  padding-inline-end: 24px;
+}
+.update-card-copy {
+  flex: 1;
+  min-width: 0;
+}
+.update-card-title,
+.update-card-status {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-card-title {
+  font-size: var(--app-font-size-ui-sm);
+  font-weight: 600;
+  line-height: 1.34;
+  letter-spacing: -0.005em;
+}
+.update-card-status {
+  padding-top: 1px;
+  color: var(--color-content-muted);
+  font-size: var(--app-font-size-ui-xs);
+  line-height: 1.36;
+  font-variant-numeric: tabular-nums;
+}
+.update-card[data-update-kind="failed"] .update-card-status {
+  color: color-mix(in oklab, var(--color-danger-fg) 78%, var(--color-content));
+}
+.update-card-percent {
+  flex: none;
+  font-size: var(--app-font-size-ui-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.update-card-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  rotate: 180deg;
+  color: var(--color-content-muted);
+}
+.update-card-dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--color-content-muted);
+  border-radius: 7px;
+}
+.update-card-dismiss:hover {
+  color: var(--color-content);
+  background: color-mix(in srgb, var(--color-content) 9%, transparent);
+}
+.update-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+.update-card-actions .update-button {
+  flex: 1 1 auto;
+}
+
+.update-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 10px;
+  overflow: hidden;
+  color: var(--color-content);
+  font-size: var(--app-font-size-ui-sm);
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--color-content) 8%, transparent);
+  border-radius: 8px;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    scale var(--motion-duration-base) var(--motion-ease-out);
+}
+.update-button:hover {
+  background: color-mix(in srgb, var(--color-content) 13%, transparent);
+}
+.update-button[data-tone="primary"] {
+  color: var(--color-background-base);
+  background: var(--color-content);
+}
+.update-button[data-tone="primary"]:hover {
+  background: color-mix(in srgb, var(--color-content) 88%, var(--color-background-base));
+}
+.update-button[data-tone="plain"] {
+  color: var(--color-content-muted);
+  background: transparent;
+}
+.update-button[data-tone="plain"]:hover {
+  color: var(--color-content);
+}
+:is(.update-button, .update-card-dismiss, .update-rail-button):active {
+  scale: 0.965;
+}
+:is(
+    .update-button,
+    .update-card-dismiss,
+    .update-rail-button,
+    .update-notes-body
+  ):focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+:is(.update-card-dismiss, .update-card .update-button, .update-notes-body):focus-visible {
+  outline-offset: -2px;
+}
+.update-card-header:focus-visible {
+  outline: none;
+}
+.update-card:has(.update-card-header:focus-visible) {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -2px;
+}
+.update-card .update-button[data-tone="primary"]:focus-visible {
+  outline-color: var(--color-background-base);
+  outline-offset: -4px;
+}
+@container (width < 200px) {
+  .update-card-name {
+    display: none;
+  }
+  .update-card-header {
+    gap: 8px;
+  }
+  .update-card-actions {
+    padding: 0 8px 8px;
+  }
+  .update-glyph:not([data-quiet]) {
+    --glyph-size: 26px;
+  }
+  .update-card-percent {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    line-height: 1.34;
+  }
+  .update-card-copy:has(+ .update-card-percent) .update-card-title {
+    padding-inline-end: 40px;
+  }
+  .update-card-actions .update-button {
+    padding-inline: 3px;
+  }
+}
+html[data-design="signature"] :is(.update-dialog, .update-setting) .update-button {
+  border-radius: 999px;
+}
+
+.update-rail {
+  display: grid;
+  place-items: center;
+  padding: 4px 0;
+}
+.update-rail-button {
+  --glyph-size: 24px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    scale var(--motion-duration-base) var(--motion-ease-out);
+}
+.update-rail-button:hover {
+  background: color-mix(in srgb, var(--color-content) 9%, transparent);
+}
+
+.update-dialog {
+  --glyph-size: 44px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  color: var(--color-content);
+  background: var(--color-background-base);
+  border: 1px solid var(--update-line);
+  border-radius: 18px;
+  box-shadow: var(--shadow-float);
+  translate: -50% -50%;
+}
+html:not(.theme-light) .update-dialog {
+  background: var(--color-surface);
+}
+.update-dialog-head {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 20px 20px 16px;
+}
+.update-dialog-copy {
+  flex: 1;
+  min-width: 0;
+}
+.update-dialog-copy h2 {
+  font-size: 1.15em;
+  font-weight: 620;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+.update-dialog-copy p {
+  margin-top: 3px;
+  color: var(--color-content-muted);
+  font-size: var(--app-font-size-ui-sm);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.update-notes {
+  margin: 0 20px 4px;
+  border-top: 1px solid var(--update-line);
+}
+.update-notes h3 {
+  padding: 12px 0 6px;
+  font-size: var(--app-font-size-ui-sm);
+  font-weight: 600;
+}
+.update-notes-body {
+  max-height: min(260px, 38dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-bottom: 18px;
+  color: color-mix(in srgb, var(--color-content) 86%, transparent);
+  font-size: var(--app-font-size-ui-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  mask-image: linear-gradient(black calc(100% - 18px), transparent);
+}
+.update-notes-body .agent-markdown {
+  font-size: inherit;
+  line-height: 1.55;
+}
+.update-notes-body .agent-markdown [data-streamdown="heading-3"] {
+  color: var(--color-content);
+  font-size: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.update-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 20px;
+}
+.update-dialog-actions .update-button {
+  min-height: 32px;
+  padding-inline: 14px;
+}
+.update-dialog-actions .update-button[data-tone="plain"] {
+  margin-inline-end: auto;
+  margin-inline-start: -14px;
+}
+
+.update-setting-status {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+}
+.update-setting-status .update-glyph {
+  --glyph-size: 26px;
+}
+
+.update-swap {
+  animation: update-swap var(--motion-duration-panel) var(--motion-ease-out) backwards;
+}
+
+@keyframes update-swap {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes update-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes update-bloom {
+  from {
+    opacity: 1;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--update-done) 55%, transparent);
+  }
+  to {
+    opacity: 0;
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is([data-update-footer], [data-update-rail], .update-dialog, .update-setting),
+  :is([data-update-footer], [data-update-rail], .update-dialog, .update-setting) *,
+  .update-glyph::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+html[data-motion="reduced"] {
+  &
+    :is([data-update-footer], [data-update-rail], .update-dialog, .update-setting),
+  &
+    :is([data-update-footer], [data-update-rail], .update-dialog, .update-setting)
+    *,
+  & .update-glyph::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --update-line: var(--color-content-muted);
+  }
+}
+@media (forced-colors: active) {
+  .update-card,
+  .update-button,
+  .update-dialog {
+    border: 1px solid ButtonText;
+  }
+  .update-button[data-tone="primary"] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+  }
+}

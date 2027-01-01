@@ -3,6 +3,7 @@ import { ensureCommandcodeRegistered } from "../providers/commandcode/commandcod
 import { ensureMinimaxRegistered } from "../providers/minimax/minimaxAdapter";
 import { ensureAlysisRegistered } from "../providers/alysis/alysisAdapter";
 import { ensureStepcodeRegistered } from "../providers/stepcode/stepcodeAdapter";
+import { ensureCodebuddyRegistered } from "../providers/codebuddy/codebuddyAdapter";
 import { ensureClaudeRegistered } from "../providers/claude/claudeAdapter";
 import { ensureCodexRegistered } from "../providers/codex/codexAdapter";
 import { ensureCursorRegistered } from "../providers/cursor/cursorAdapter";
@@ -21,6 +22,7 @@ export function registerBuiltinHarnesses(): void {
   ensureMinimaxRegistered();
   ensureAlysisRegistered();
   ensureStepcodeRegistered();
+  ensureCodebuddyRegistered();
   ensureClaudeRegistered();
   ensureCursorRegistered();
   ensureCodexRegistered();

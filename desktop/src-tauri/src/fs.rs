@@ -2312,7 +2312,11 @@ fn mark_cached_and_unstaged(root: &Path, files: &mut HashMap<String, FileAcc>) {
     }
 }
 
-fn git_file_diff_for(root: &Path, relative: &str, staged: bool) -> Result<GitFileDiff, String> {
+pub(crate) fn git_file_diff_for(
+    root: &Path,
+    relative: &str,
+    staged: bool,
+) -> Result<GitFileDiff, String> {
     let relative = normalize_diff_path(relative);
     if relative.is_empty()
         || relative.starts_with('/')
@@ -4955,7 +4959,7 @@ pub(crate) fn resolve_repo_path(root: &Path, relative: &str) -> Result<String, S
 
 // EXTERNAL(macOS): macOS Finder-launched apps inherit a minimal `PATH` lacking Homebrew and
 // `git-lfs`, causing git filter invocations to fail unless augmented.
-fn git_cmd() -> Command {
+pub(crate) fn git_cmd() -> Command {
     let mut cmd = Command::new("git");
     crate::background_work::configure_child(&mut cmd, true);
     crate::hide_window_console(&mut cmd);

@@ -1,106 +1,190 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   formatReleaseDate,
   presentReleaseNotes,
   releaseNotesTitle,
+  type ReleaseHighlight,
 } from "../model/releaseNotes";
-import { AgentMarkdown } from "../../features/sessions/ui/AgentMarkdown";
 import { Modal } from "../../shared/ui/Modal";
-import { ChevronRight } from "../../shared/ui/icons";
-import "./releaseDialog.css";
+import { ChevronRight, ExternalLink } from "../../shared/ui/icons";
+import {
+  canAnimateLayout,
+  MOTION_DURATION_PANEL,
+  MOTION_EASE_PANEL,
+} from "../../shared/lib/motion";
+import {
+  CHANGELOG_URL,
+  hasTopics,
+  ReleaseArticle,
+  ReleaseReader,
+  useReleaseSections,
+} from "./ReleaseNotesView";
 
-type Props = {
-  version: string;
-  onClose: () => void;
-};
+const SUMMARY_LIMIT = 6;
 
-export function ReleaseMarkdown({ markdown }: { markdown?: string }) {
-  return (
-    <AgentMarkdown
-      className="whats-new-md"
-      text={
-        markdown ||
-        "[See all VibeGrid release notes](https://thevibegrid.com/changelog)"
-      }
-      streaming={false}
-    />
-  );
-}
+function useContinuousResize() {
+  const anchor = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ width: number; height: number } | null>(null);
+  const panelOf = () =>
+    anchor.current?.closest<HTMLElement>(".release-dialog") ?? null;
 
-export function WhatsNewBody({ version }: { version: string }) {
-  return (
-    <article aria-label={releaseNotesTitle(version)}>
-      <ReleaseMarkdown markdown={presentReleaseNotes(version)?.markdown} />
-    </article>
-  );
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = null;
+    const panel = panelOf();
+    const frame = panel?.parentElement;
+    if (!from || !frame || !canAnimateLayout(panel)) return;
+    const timing = {
+      duration: MOTION_DURATION_PANEL * 1.5,
+      easing: MOTION_EASE_PANEL,
+    };
+    frame.animate(
+      [{ width: `${from.width}px` }, { width: `${frame.offsetWidth}px` }],
+      timing,
+    );
+    panel.animate(
+      [{ height: `${from.height}px` }, { height: `${panel.offsetHeight}px` }],
+      timing,
+    );
+  });
+
+  const capture = () => {
+    const panel = panelOf();
+    if (panel)
+      previous.current = {
+        width: panel.offsetWidth,
+        height: panel.offsetHeight,
+      };
+  };
+  return { anchor, capture };
 }
 
 export function ReleaseDialog({
   version,
-  date,
+  changelog,
+  summary,
+  onExpand,
   onClose,
-  onOpenNotes,
-  full = false,
-  children,
-}: Props & {
-  date?: string | null;
-  onOpenNotes?: () => void;
-  full?: boolean;
-  children: ReactNode;
+}: {
+  version: string;
+  changelog?: string;
+  summary?: readonly ReleaseHighlight[];
+  onExpand?: () => void;
+  onClose: () => void;
 }) {
+  const sections = useReleaseSections(version, changelog);
+  const date = presentReleaseNotes(version, changelog)?.date;
+  const content = useRef<HTMLDivElement>(null);
+  const { anchor, capture } = useContinuousResize();
+  const summarized = useRef(!!summary);
+  const shown = summary?.slice(0, SUMMARY_LIMIT);
+  const hidden = (summary?.length ?? 0) - (shown?.length ?? 0);
+
+  useLayoutEffect(() => {
+    if (summarized.current && !summary) content.current?.focus();
+    summarized.current = !!summary;
+  }, [summary]);
+
   return (
     <Modal
       onClose={onClose}
       title={
-        full ? `VibeGrid ${version} release notes` : releaseNotesTitle(version)
+        summary
+          ? releaseNotesTitle(version)
+          : `VibeGrid ${version} release notes`
       }
-      className="release-dialog"
+      className={`release-dialog ${!summary && hasTopics(sections) ? "release-dialog-full" : ""}`}
       minimalHeader
       fitViewport
     >
-      <div className="release-masthead">
-        <h3>{full ? "Release notes" : "What’s new"}</h3>
+      <div ref={anchor} className="release-masthead">
+        <h3>{summary ? "What’s new" : "Release notes"}</h3>
         <p>
           VibeGrid {version}
-          {date && (
+          {date ? (
             <>
               <span aria-hidden>·</span>
               <time dateTime={date}>{formatReleaseDate(date)}</time>
             </>
-          )}
+          ) : null}
         </p>
       </div>
-      <div
-        className="release-content"
-        role="region"
-        aria-label={full ? "Release details" : "Release highlights"}
-        tabIndex={0}
-      >
-        {children}
-      </div>
+      {shown ? (
+        <div
+          ref={content}
+          className="release-content"
+          role="region"
+          aria-label="Release highlights"
+          tabIndex={0}
+        >
+          <dl className="release-highlights">
+            {shown.map(({ title, detail }, index) => (
+              <div key={title} style={{ "--row": index } as CSSProperties}>
+                <dt>{title}</dt>
+                <dd>{detail}</dd>
+              </div>
+            ))}
+          </dl>
+          {hidden > 0 ? (
+            <p className="release-more">
+              {hidden === 1 ? "1 more topic" : `${hidden} more topics`} in the
+              full notes
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <ReleaseReader
+          version={version}
+          sections={sections}
+          contentRef={content}
+        />
+      )}
       <footer className="release-actions">
-        {onOpenNotes && (
-          <button type="button" onClick={onOpenNotes}>
-            Read full notes <ChevronRight aria-hidden className="size-3.5" />
+        {summary && onExpand ? (
+          <button
+            type="button"
+            onClick={() => {
+              capture();
+              onExpand();
+            }}
+          >
+            Read full notes
+            <ChevronRight aria-hidden className="size-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void openUrl(CHANGELOG_URL).catch(() => undefined)}
+          >
+            All releases
+            <ExternalLink
+              aria-hidden
+              className="size-3.5"
+              strokeWidth={1.75}
+            />
           </button>
         )}
         <button type="button" onClick={onClose} className="release-done">
-          {full ? "Done" : "Got it"}
+          {summary ? "Got it" : "Done"}
         </button>
       </footer>
     </Modal>
   );
 }
 
-export function WhatsNewDialog({ version, onClose }: Props) {
+export function WhatsNewBody({ version }: { version: string }) {
   return (
-    <ReleaseDialog
-      version={version}
-      date={presentReleaseNotes(version)?.date}
-      onClose={onClose}
-      full
-    >
-      <WhatsNewBody version={version} />
-    </ReleaseDialog>
+    <ReleaseArticle version={version} sections={useReleaseSections(version)} />
   );
+}
+
+export function WhatsNewDialog({
+  version,
+  onClose,
+}: {
+  version: string;
+  onClose: () => void;
+}) {
+  return <ReleaseDialog version={version} onClose={onClose} />;
 }

@@ -1,7 +1,7 @@
 export const CONTRACT_PLATFORMS = ["macos","windows","linux","other"] as const;
 export const CONTRACT_EVENT_NAMES = ["app_started","app_ready","app_active","feature_opened","feature_action","agent_session_started","agent_turn_finished","turn_usage","daily_usage","cost_usage","app_error","app_crash","app_unclean_exit","crash_report","heartbeat","notice_event"] as const;
 export const CONTRACT_FEATURES = ["agents","appsnap","artifacts","automations","board","browser","canvas","checkpoints","computer_use","crew","debugger","hubs","inbox","library","memory","mobile","notes","orchestration","playbooks","plugins","quick_composer","remote","search","settings","skills","tasks","terminal","updates","usage","warroom"] as const;
-export const CONTRACT_PROVIDERS = ["claude","codex","cursor","grok","opencode","pi","omp","fx","hermes","antigravity","devin","kimi","commandcode","minimax","alysis","stepcode"] as const;
+export const CONTRACT_PROVIDERS = ["claude","codex","cursor","grok","opencode","pi","omp","fx","hermes","antigravity","devin","kimi","commandcode","minimax","alysis","stepcode","codebuddy"] as const;
 export const CONTRACT_ERROR_CODES = ["frontend_error","unhandled_rejection","native_panic","native_crash","react_render"] as const;
 export const CONTRACT_OUTCOMES = ["completed","failed","cancelled"] as const;
 export const CONTRACT_SCHEDULE_TYPES = ["manual","scheduled","interval","cron","event","retry","recovery"] as const;

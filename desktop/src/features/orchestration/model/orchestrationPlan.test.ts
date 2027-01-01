@@ -7,6 +7,8 @@ import {
   proposalBlock,
   validateProposedTasks,
   type OrchestrationProposal,
+  orchestrationWaves,
+  withoutProposedTask,
 } from "./orchestrationPlan";
 import { newSession } from "../../sessions/model/session";
 import { sanitizeSessionForPersist } from "../../sessions/data/sessionStore";
@@ -330,5 +332,24 @@ describe("orchestration proposals", () => {
     expect(
       sanitizeSessionForPersist(session).blocks[0].orchestration?.status,
     ).toBe("invalid");
+  });
+
+  it("groups tasks into waves and keeps the chain when one is removed", () => {
+    const task = (id: string, dependsOn: string[] = []) => ({
+      id,
+      title: id,
+      prompt: "p",
+      harness: "codex" as const,
+      model: "m",
+      files: ["src"],
+      dependsOn,
+    });
+    const tasks = [task("c", ["b"]), task("a"), task("b", ["a"]), task("d")];
+    expect(orchestrationWaves(tasks)).toEqual([["a", "d"], ["b"], ["c"]]);
+    expect(withoutProposedTask(tasks, "b")[0].dependsOn).toEqual(["a"]);
+    expect(withoutProposedTask([tasks[1]], "a")).toHaveLength(1);
+    expect(orchestrationWaves([task("x", ["y"]), task("y", ["x"])])).toEqual([
+      ["x", "y"],
+    ]);
   });
 });

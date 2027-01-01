@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronDown,
   Lock,
   Pencil,
@@ -173,7 +174,7 @@ function AccessModePicker({
           {RUNTIME_MODE_LABEL[value]}
         </span>
         <ChevronDown
-          className={`size-3 shrink-0 text-content/50 ${open ? "rotate-180" : ""}`}
+          className={`size-3 shrink-0 text-content/50 transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
           strokeWidth={1.75}
         />
       </button>
@@ -205,7 +206,7 @@ function AccessModePicker({
                 onMouseEnter={() => setActive(index)}
                 onClick={() => pick(mode)}
                 className={`flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left ${
-                  highlighted || selected
+                  highlighted
                     ? "bg-selection text-content"
                     : "text-content hover:bg-content/5"
                 }`}
@@ -214,9 +215,14 @@ function AccessModePicker({
                   className={`mt-0.5 size-3.5 shrink-0 ${mode === "full-access" ? "text-state-waiting-fg/90" : "text-content/70"}`}
                   strokeWidth={1.75}
                 />
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-medium leading-5">
-                    {RUNTIME_MODE_LABEL[mode]}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 text-[13px] font-medium leading-5">
+                    <span className="min-w-0 flex-1">
+                      {RUNTIME_MODE_LABEL[mode]}
+                    </span>
+                    {selected ? (
+                      <Check className="size-3.5 shrink-0" strokeWidth={2} />
+                    ) : null}
                   </span>
                   <span className="mt-0.5 block text-[11px] leading-4 text-content-muted">
                     {runtimeModeHint(mode, harness)}

@@ -308,6 +308,9 @@ pub(super) fn respond(
                 .or_else(|| request["skipId"].as_str());
             json!({"outcome": chosen.map(|option_id| json!({"outcome":"selected","optionId":option_id})).unwrap_or_else(|| json!({"outcome":"cancelled"}))})
         }
+        "codebuddy" => {
+            return codebuddy::answer(stdin, wire, request, question, &answers);
+        }
         "cursor" => {
             if !answered {
                 json!({"outcome":{"outcome":"skipped","reason":"User skipped"}})

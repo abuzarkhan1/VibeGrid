@@ -39,6 +39,7 @@ import {
 } from "./theme";
 import {
   generate,
+  LOCAL_HINT,
   offline,
   analyzeImage,
   referenceBlobs,
@@ -164,7 +165,9 @@ export function ThemeStudio({
   const dropState = useRef({ attachmentsSupported: true, remote: false });
   const draft = useMemo(
     () =>
-      saved || (!prompt && !refs.length) ? design : offline(prompt, refs, pin),
+      saved || (!prompt && !refs.length)
+        ? design
+        : (offline(prompt, refs, pin) ?? design),
     [saved, design, prompt, refs, pin],
   );
   const current = useMemo(
@@ -243,9 +246,11 @@ export function ThemeStudio({
   }, [request]);
   const make = () =>
     task("Building variants", async (signal) => {
+      const local = provider === "local" ? offline(prompt, refs, pin) : null;
+      if (provider === "local" && !local) throw Error(LOCAL_HINT);
       const d =
         provider === "local"
-          ? offline(prompt, refs, pin)
+          ? local!
           : await generate(
               {
                 harness: provider,
@@ -266,6 +271,7 @@ export function ThemeStudio({
       const item = await saveTheme(t);
       setSaved(item);
       setDesign(item);
+      if (item.appearance !== "auto") setMode(item.appearance);
       setMessage("Saved to My Themes");
     });
   const persist = (apply: boolean, copy = false) =>
@@ -291,6 +297,17 @@ export function ThemeStudio({
     setDesign({
       ...design,
       wallpapers: { ...design.wallpapers, [surface]: { ...scene, ...patch } },
+    });
+  const changeColor = (
+    key: "background" | "accent" | "secondary" | "text",
+    value: string,
+  ) =>
+    setDesign({
+      ...design,
+      colors: {
+        ...design.colors,
+        [mode]: { ...design.colors[mode], [key]: value },
+      },
     });
   const saving = busy === "Saving theme";
   return (
@@ -424,7 +441,6 @@ export function ThemeStudio({
                               )
                             ) {
                               setPin("");
-                              setDesign({ ...design, accent: starter.accent });
                             }
                           }}
                         >
@@ -449,10 +465,6 @@ export function ThemeStudio({
                         style={{ background: color }}
                         onClick={() => {
                           setPin(pin === color ? "" : color);
-                          setDesign({
-                            ...design,
-                            accent: pin === color ? starter.accent : color,
-                          });
                         }}
                       />
                     ))}
@@ -477,7 +489,7 @@ export function ThemeStudio({
                 </div>
                 <p className="text-content-muted">
                   {provider === "local"
-                    ? "Uses colors, keywords and built-in effects on this device."
+                    ? "Understands colors and well-known palettes on this device. AI understands any description."
                     : "Images stay on this device. AI receives your prompt and color swatches."}
                 </p>
               </>
@@ -494,16 +506,17 @@ export function ThemeStudio({
                     }
                   />
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["base", "accent", "secondary"] as const).map((k) => (
+                <div className="grid grid-cols-4 gap-2">
+                  {(
+                    ["background", "accent", "secondary", "text"] as const
+                  ).map((k) => (
                     <label className="capitalize" key={k}>
                       {k}
                       <input
                         type="color"
-                        value={design[k]}
-                        onChange={(e) =>
-                          setDesign({ ...design, [k]: e.target.value })
-                        }
+                        value={design.colors[mode][k]}
+                        aria-label={`${mode} ${k}`}
+                        onChange={(e) => changeColor(k, e.target.value)}
                       />
                     </label>
                   ))}

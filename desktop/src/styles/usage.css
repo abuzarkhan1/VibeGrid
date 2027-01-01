@@ -1,0 +1,176 @@
+[data-app-usage] {
+  --usage-1: #338ced;
+  --usage-2: #e76624;
+  --usage-3: #00a888;
+  --usage-4: #d28e05;
+  --usage-5: #e24d8b;
+  --usage-6: #0aac23;
+  --usage-tone-1: var(--color-usage-accent);
+  --usage-tone-2: color-mix(in srgb, var(--color-usage-accent) 66%, transparent);
+  --usage-tone-3: color-mix(in srgb, var(--color-usage-accent) 46%, transparent);
+  --usage-tone-4: color-mix(in srgb, var(--color-usage-accent) 30%, transparent);
+  --usage-other: color-mix(in srgb, var(--color-content) 38%, transparent);
+  --usage-grid: color-mix(in srgb, var(--color-content) 8%, transparent);
+  --usage-hover: color-mix(in srgb, var(--color-content) 6%, transparent);
+  --usage-glow: color-mix(in srgb, var(--color-usage-accent) 15%, transparent);
+  --usage-sheen: rgb(255 255 255 / 5%);
+  --usage-halo: var(--color-background-base);
+  --usage-good: #5fe09a;
+}
+
+html:is(.theme-light, .theme-glass[data-glass-tone="light"]) [data-app-usage] {
+  --usage-1: #257de0;
+  --usage-2: #f47230;
+  --usage-3: #00b894;
+  --usage-4: #f2a600;
+  --usage-5: #ee7fac;
+  --usage-6: #008a17;
+  --usage-glow: color-mix(in srgb, var(--color-usage-accent) 9%, transparent);
+  --usage-sheen: rgb(255 255 255 / 90%);
+  --usage-good: #0a5c2b;
+}
+
+html.theme-glass:not([data-custom-theme], .has-user-accent) [data-app-usage] {
+  --color-usage-accent: var(--glass-auto);
+}
+
+html[data-custom-theme]:not([data-design="signature"]) [data-app-usage] {
+  --color-usage-accent: var(--color-accent);
+}
+
+[data-app-usage] .usage-card {
+  box-shadow:
+    inset 0 1px 0 var(--usage-sheen),
+    0 1px 2px rgb(0 0 0 / 5%);
+}
+
+html.theme-glass:not([data-custom-theme]) [data-app-usage] .usage-card {
+  background:
+    var(--glass-light),
+    color-mix(in srgb, var(--glass-ink) 58%, transparent);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px var(--glass-glint);
+}
+
+html.theme-glass:not([data-custom-theme]) [data-app-usage] {
+  --usage-halo: transparent;
+
+  & .usage-filter-bar {
+    border: 1px solid var(--glass-edge);
+    border-radius: 14px;
+  }
+}
+
+[data-app-usage] .usage-good {
+  color: var(--usage-good);
+  background: color-mix(in srgb, var(--usage-good) 13%, transparent);
+}
+
+[data-app-usage] .usage-hero {
+  background-image: radial-gradient(
+    90% 260px at 12% 0%,
+    var(--usage-glow),
+    transparent
+  );
+}
+
+html.theme-glass:not([data-custom-theme]) [data-app-usage] .usage-hero {
+  background:
+    radial-gradient(90% 260px at 12% 0%, var(--usage-glow), transparent),
+    var(--glass-light),
+    color-mix(in srgb, var(--glass-ink) 58%, transparent);
+}
+
+html[data-design="signature"] [data-app-usage][data-profile-page] {
+  background: transparent;
+}
+
+.profile-wash {
+  opacity: 0.34;
+  filter: blur(48px) saturate(1.5);
+  mask-image: linear-gradient(to bottom, #000, transparent 88%);
+}
+
+html:is(.theme-light, .theme-glass[data-glass-tone="light"]) .profile-wash {
+  opacity: 0.2;
+}
+
+.profile-avatar {
+  --profile-accent: var(--color-usage-accent);
+  color: var(--color-content);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--profile-accent) 52%, var(--color-background-base)),
+    color-mix(in srgb, var(--profile-accent) 20%, var(--color-background-base))
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--color-content) 14%, transparent);
+}
+
+html.theme-glass:not([data-custom-theme], .has-user-accent) .profile-avatar {
+  --profile-accent: var(--glass-auto);
+}
+
+html[data-custom-theme]:not([data-design="signature"]) .profile-avatar {
+  --profile-accent: var(--color-accent);
+}
+
+html:is(.theme-light, .theme-glass[data-glass-tone="light"]) .profile-avatar {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--profile-accent) 16%, var(--color-background-base)),
+    color-mix(in srgb, var(--profile-accent) 34%, var(--color-background-base))
+  );
+}
+
+.usage-column,
+.usage-segment {
+  transition: opacity 140ms var(--motion-ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"]) {
+    & .usage-column {
+      transform-origin: 0 var(--usage-baseline, 100%);
+      animation: usage-grow 520ms var(--motion-ease-out) backwards;
+      animation-delay: calc(var(--usage-order, 0) * 220ms);
+    }
+    & .usage-reveal {
+      animation: usage-reveal 720ms var(--motion-ease-out) backwards;
+    }
+    & .usage-sweep {
+      animation: usage-sweep 760ms var(--motion-ease-out) backwards;
+    }
+    & .usage-fill {
+      transform-origin: left;
+      animation: usage-fill 560ms var(--motion-ease-out) backwards;
+    }
+  }
+}
+
+@keyframes usage-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes usage-reveal {
+  from {
+    clip-path: inset(-8px 100% -8px 0);
+  }
+  to {
+    clip-path: inset(-8px 0 -8px 0);
+  }
+}
+
+@keyframes usage-sweep {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+
+@keyframes usage-fill {
+  from {
+    transform: scaleX(0);
+  }
+}

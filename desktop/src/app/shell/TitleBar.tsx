@@ -513,10 +513,9 @@ function PaneGlyph({
   layout,
   open,
 }: {
-  layout: "columns" | "rows" | "top" | "right";
+  layout: "columns" | "top" | "right";
   open?: boolean;
 }) {
-  const split = layout === "columns" || layout === "rows";
   return (
     <svg
       aria-hidden="true"
@@ -529,11 +528,17 @@ function PaneGlyph({
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {split ? (
-        <g transform={layout === "rows" ? "rotate(90 8 8)" : undefined}>
-          <rect x="1.5" y="1.5" width="5" height="13" rx="1.7" />
-          <rect x="9.5" y="1.5" width="5" height="13" rx="1.7" />
-        </g>
+      {layout === "columns" ? (
+        <>
+          <path
+            d="M8 2h4a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 12 14H8Z"
+            fill="currentColor"
+            fillOpacity=".2"
+            stroke="none"
+          />
+          <rect x="1.5" y="2" width="13" height="12" rx="2.5" />
+          <path d="M8 2v12" />
+        </>
       ) : (
         <g transform={layout === "right" ? "rotate(90 8 8)" : undefined}>
           <rect x="1.5" y="1.5" width="13" height="13" rx="3" />
@@ -1398,15 +1403,6 @@ function TitleBarComponent({
               onClick={() => onSplit("right")}
             >
               <PaneGlyph layout="columns" />
-            </IconButton>
-            <IconButton
-              sizeClass="size-7"
-              label={withShortcut("Split Pane Down", splitDownShortcut)}
-              title={splitDisabled ? REMOTE_SPLIT_EXPLANATION : undefined}
-              disabled={splitDisabled}
-              onClick={() => onSplit("down")}
-            >
-              <PaneGlyph layout="rows" />
             </IconButton>
           </div>
         ) : null}

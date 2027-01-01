@@ -3,8 +3,10 @@ import { MOD } from "../../platform/tauri/platform";
 import type { SettingsSectionId } from "../../features/settings/model/settings";
 import { selectTheme } from "../../features/settings/model/selectTheme";
 import { loadThemePreference, THEME_PREFERENCE_CHANGE_EVENT, type ThemePreference } from "../../features/settings/model/appearance";
-import { Bot, Check, ChevronRight, Internet, Keyboard, Palette, Settings, type IconComponent } from "../../shared/ui/icons";
+import { Bot, Check, ChevronRight, Internet, Keyboard, Palette, RefreshCw, Settings, type IconComponent } from "../../shared/ui/icons";
 import { LAYER } from "../../shared/lib/layers";
+import { downloadPercent, updateKind } from "../model/updateProgress";
+import { runUpdateFlow, showUpdateDialog, useUpdater, type UpdaterSnapshot } from "../model/updater";
 import { Popover } from "../../shared/ui/Popover";
 
 type Props = {
@@ -27,10 +29,52 @@ const THEMES: { value: ThemePreference; label: string }[] = [
 ];
 const ITEM = "flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] text-content hover:bg-selection focus-visible:bg-selection focus-visible:outline-none";
 
+export function updateMenuItem(snapshot: UpdaterSnapshot): {
+  label: string;
+  detail?: string;
+  attention: boolean;
+} {
+  const { availableVersion, currentVersion, phase } = snapshot;
+  switch (updateKind(snapshot)) {
+    case "available":
+      return { label: `Update to ${availableVersion}`, attention: true };
+    case "ready":
+      return { label: "Restart to update", detail: availableVersion, attention: true };
+    case "downloading": {
+      const percent = downloadPercent(snapshot);
+      return {
+        label: "Downloading update",
+        detail: percent == null ? undefined : `${percent}%`,
+        attention: false,
+      };
+    }
+    case "installing":
+      return { label: "Installing update", attention: false };
+    case "restarting":
+      return { label: "Restarting", attention: false };
+    case "failed":
+      return { label: "Update needs attention", detail: availableVersion, attention: true };
+    default:
+      if (phase === "checking") return { label: "Checking for updates…", attention: false };
+      return {
+        label: "Check for updates",
+        detail:
+          phase === "current"
+            ? "Up to date"
+            : currentVersion === "…"
+              ? undefined
+              : currentVersion,
+        attention: false,
+      };
+  }
+}
+
 export function SettingsQuickMenu({ compact = false, onOpenSettings, onSelectSection }: Props) {
   const [open, setOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>(loadThemePreference);
+  const { snapshot } = useUpdater();
+  const update = updateMenuItem(snapshot);
   const trigger = useRef<HTMLButtonElement>(null);
   const appearanceTrigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -51,6 +95,11 @@ export function SettingsQuickMenu({ compact = false, onOpenSettings, onSelectSec
     closeAll();
     if (section) onSelectSection?.(section);
     onOpenSettings?.();
+  };
+  const openUpdate = () => {
+    closeAll();
+    if (updateKind(snapshot)) showUpdateDialog();
+    else void runUpdateFlow(true);
   };
   const chooseTheme = (value: ThemePreference) => {
     selectTheme(value);
@@ -126,6 +175,16 @@ export function SettingsQuickMenu({ compact = false, onOpenSettings, onSelectSec
               </button>
             ))}
           </> : null}
+          <div role="separator" className="my-1.5 h-px bg-border" />
+          <button type="button" role="menuitem" data-update-attention={update.attention || undefined}
+            onMouseEnter={() => setAppearanceOpen(false)} onClick={openUpdate} className={ITEM}>
+            <span className="relative grid size-4 shrink-0 place-items-center">
+              <RefreshCw className={`size-4 ${update.attention ? "text-content" : "text-content-muted"} ${snapshot.phase === "checking" ? "animate-spin motion-reduce:animate-none" : ""}`} strokeWidth={1.75} />
+              {update.attention ? <span aria-hidden className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-accent" /> : null}
+            </span>
+            <span className={`min-w-0 flex-1 truncate ${update.attention ? "font-medium" : ""}`}>{update.label}</span>
+            {update.detail ? <span className="shrink-0 text-[11px] tabular-nums text-content-muted">{update.detail}</span> : null}
+          </button>
         </Popover>
         {appearanceOpen ? <Popover anchor={appearanceTrigger} side="right" align="start" gap={4} width={196} layer={LAYER.submenu}
           role="menu" aria-label="Appearance" ref={submenu} data-settings-menu={owner} ignore={`[data-settings-menu="${owner}"]`}

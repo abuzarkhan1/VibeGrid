@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 describe("UsageCard", () => {
-  it("uses the settings card surface with a full-bleed content divider header", async () => {
+  it("uses the settings card surface with an undivided header", async () => {
     await render(
       createElement(
         UsageCard,
@@ -46,7 +46,7 @@ describe("UsageCard", () => {
     );
 
     const section = container.querySelector("section")!;
-    expect(section.className).toContain("rounded-xl");
+    expect(section.className).toContain("rounded-2xl");
     expect(section.className).toContain("border-content/10");
     expect(section.className).toContain("bg-content/3");
     expect(section.className).toContain("overflow-hidden");
@@ -54,7 +54,7 @@ describe("UsageCard", () => {
     const header = section.firstElementChild as HTMLElement;
     expect(header.className).toContain("min-h-11");
     expect(header.className).toContain("flex-wrap");
-    expect(header.className).toContain("border-content/10");
+    expect(header.className).not.toContain("border-b");
     expect(header.className).not.toContain("border-stroke");
     expect(header.querySelector("h2")?.textContent).toBe("Quota & credits");
     const action = header.lastElementChild as HTMLElement;

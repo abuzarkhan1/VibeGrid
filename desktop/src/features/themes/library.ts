@@ -157,21 +157,40 @@ function select(next: Selection) {
   paint();
   return previous;
 }
-export function activate(id: string | null) {
-  if (id && id !== SIGNATURE_ID && !state.themes.some((t) => t.id === id))
+export const subscribeThemes = subscribe;
+export function activate(id: string | null, mode?: "light" | "dark") {
+  const theme = state.themes.find((t) => t.id === id);
+  if (id && id !== SIGNATURE_ID && !theme)
     throw Error("This theme is no longer available.");
+  const wanted =
+    mode ??
+    (theme && theme.appearance !== "auto" && readStorage(activeKey) !== id
+      ? theme.appearance
+      : undefined);
   const previous = select({
     id,
     mode: id === SIGNATURE_ID && loadThemePreference() === "glass"
       ? "light"
-      : id ? effectiveMode() : loadThemePreference(),
+      : id ? (wanted ?? effectiveMode()) : loadThemePreference(),
   });
-  if (previous) update({ undo: previous, error: "" });
+  if (!previous) return;
+  const unchanged = previous.id === id && previous.mode === loadThemePreference();
+  update({ undo: unchanged ? state.undo : previous, error: "" });
 }
 export function clearActiveSelection() {
   writeStorage(activeKey, null);
   update({ undo: null });
   paint();
+}
+export function restoreDefaultTheme() {
+  writeStorage(activeKey, SIGNATURE_ID);
+  update({ undo: null, error: "" });
+  paint();
+}
+export function showMode(mode: "light" | "dark") {
+  if (!state.active) return;
+  const { undo } = state;
+  if (select({ id: state.active.id, mode })) update({ undo, error: "" });
 }
 export function undoTheme() {
   if (state.undo && select(state.undo)) update({ undo: null, error: "" });

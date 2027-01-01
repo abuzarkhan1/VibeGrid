@@ -14,6 +14,7 @@ export type ProposedTask = {
   id: string;
   title: string;
   prompt: string;
+  acceptance?: string[];
   harness: HarnessId;
   model: string;
   modelSettings?: Record<string, string>;
@@ -194,10 +195,16 @@ export function validateProposedTasks(
       throw new Error(
         `Assignment "${id}" has no file scopes. Use project-relative paths, or '.' for the whole project`,
       );
+    const acceptance = stringList(
+      task.acceptance ?? [],
+      `acceptance criteria for ${label}`,
+      12,
+    );
     return {
       id,
       title: required(task.title, "a task title", 160),
       prompt: required(task.prompt, "task instructions"),
+      ...(acceptance.length ? { acceptance } : {}),
       harness,
       model,
       ...(task.modelSettings === undefined
@@ -238,10 +245,12 @@ export function orchestrationPlanningPrompt(
     "Prepare an orchestration proposal for the user to review in VibeGrid. Investigate and plan only: do not edit files, start workers, or invoke the VibeGrid control CLI. No execution is authorized until the user confirms the assignment card.",
     "You are the orchestrator: the user selected you in the composer model picker. Decide the task breakdown and choose each worker's harness and model from the available catalog below. Do not ask the user to assemble a team. They can change your choices in the card before confirming.",
     "Keep planning efficient: inspect only what is needed to understand the request and relevant project conventions. Use the fewest useful tasks, with clear deliverables and acceptance checks. Do not create agents for trivial steps or duplicate investigation. Prefer a fast, economical model for straightforward work and a more capable model when complexity warrants it; do not invent model capabilities or prices. Reuse a suitable harness/model across tasks when that is sufficient. Explain your overall division of work briefly in the summary.",
+    "Match effort to the request. A small change or a question is one task. Split only when pieces are truly independent, usually two to five tasks; more agents cost more and add merge work. Put a shared type, schema or interface in its own first task so later tasks build on the accepted version instead of guessing it.",
+    'Give every task an "acceptance" list: one to five short, checkable statements that are true when it is done, such as a command that passes or a behavior that can be observed. Avoid vague ones like "code is clean". When two or more tasks change code, add a final task that depends on them and checks the combined result.',
     'Use only exact harness/model pairs from the catalog. Give each task self-contained instructions and project-relative write scopes; directories own their descendants. Parallelize independent work with disjoint files. Serialize shared-file edits with dependencies and avoid concurrent repository-wide commands. Assign project-wide generation or final combined validation to a task with files ["."]. Workers must not commit, push, switch branches, or write outside the selected checkout. If the user requested Git or cross-checkout finalization, do not create a worker for it: the lead performs only those explicitly authorized final operations after every worker is reviewed, integrated, and the orchestration run is finished. All workers use app-managed isolated checkouts; do not ask them to create or switch worktrees.',
     `The exact checkout root is ${JSON.stringify(cwd)}. Every files entry must be "." or a path relative to this root. For example, a discovered absolute path beneath this root must be returned without the root prefix. Never use an absolute path or '..'.`,
     "Return your final proposal as one JSON object inside <vibegrid_proposal>...</vibegrid_proposal>. The app renders it as an editable card, so do not ask for approval in prose. No Markdown inside the JSON fields. Tasks may reference any task ID; the graph must be acyclic.",
-    'Schema: {"title":"Short project title","summary":"What you will do and how the work fits together","tasks":[{"id":"task-1","title":"Short task title","prompt":"Self-contained instructions, constraints and checks","harness":"exact harness ID","model":"exact model ID","files":["src/feature"],"dependsOn":[]}]}',
+    'Schema: {"title":"Short project title","summary":"What you will do and how the work fits together","tasks":[{"id":"task-1","title":"Short task title","prompt":"Self-contained instructions, constraints and checks","acceptance":["npm test passes"],"harness":"exact harness ID","model":"exact model ID","files":["src/feature"],"dependsOn":[]}]}',
     `Parallel worker limit: ${settings.maxWorkers}`,
     `<available_models>\n${JSON.stringify(settings.choices)}\n</available_models>`,
     `<user_request>\n${request}\n</user_request>`,
@@ -301,6 +310,72 @@ export function orchestrationRepairPrompt(
   ].join("\n\n");
 }
 
+export function orchestrationWaves(
+  tasks: Pick<ProposedTask, "id" | "dependsOn">[],
+): string[][] {
+  const waves: string[][] = [];
+  const placed = new Set<string>();
+  let remaining = [...tasks];
+  while (remaining.length) {
+    const ready = remaining.filter((task) =>
+      task.dependsOn.every(
+        (id) => placed.has(id) || !tasks.some((entry) => entry.id === id),
+      ),
+    );
+    const wave = (ready.length ? ready : remaining).map((task) => task.id);
+    wave.forEach((id) => placed.add(id));
+    waves.push(wave);
+    remaining = remaining.filter((task) => !placed.has(task.id));
+  }
+  return waves;
+}
+
+export function withoutProposedTask(
+  tasks: ProposedTask[],
+  id: string,
+): ProposedTask[] {
+  const removed = tasks.find((task) => task.id === id);
+  if (!removed || tasks.length < 2) return tasks;
+  return tasks
+    .filter((task) => task.id !== id)
+    .map((task) =>
+      task.dependsOn.includes(id)
+        ? {
+            ...task,
+            dependsOn: [
+              ...new Set(
+                task.dependsOn.flatMap((entry) =>
+                  entry === id ? removed.dependsOn : [entry],
+                ),
+              ),
+            ],
+          }
+        : task,
+    );
+}
+
+export function revisedOrchestrationRequest(
+  request: string,
+  feedback: string,
+): string {
+  return `${request}\n\nChanges the user asked for after seeing a plan:\n${feedback.trim()}`;
+}
+
+export function orchestrationRevisionPrompt(
+  proposal: OrchestrationProposal,
+  previous: OrchestrationProposal,
+): string {
+  return [
+    orchestrationPlanningPrompt(
+      proposal.request,
+      proposal.settings,
+      proposal.checkoutCwd ?? proposal.cwd,
+    ),
+    "The user reviewed the plan below, possibly edited it, and asked for changes. Keep everything they did not ask to change, including task IDs, models and their own edits. Reuse your earlier investigation and inspect the project again only where the change needs it. Return the complete revised <vibegrid_proposal>.",
+    `<previous_plan>\n${JSON.stringify({ title: previous.title, summary: previous.summary, tasks: previous.tasks })}\n</previous_plan>`,
+  ].join("\n\n");
+}
+
 export async function completeOrRepairOrchestrationProposal(
   draft: OrchestrationProposal,
   response: string,
@@ -319,7 +394,7 @@ export function proposalMarkdown(proposal: OrchestrationProposal): string {
     proposal.summary,
     ...proposal.tasks.map(
       (task) =>
-        `## ${task.title}\n${task.harness} · ${proposal.settings.choices.find((choice) => choice.harness === task.harness && choice.model === task.model)?.name ?? task.model}\n${task.prompt}\nFiles: ${task.files.join(", ")}\nDepends on: ${task.dependsOn.join(", ") || "None"}`,
+        `## ${task.title}\n${task.harness} · ${proposal.settings.choices.find((choice) => choice.harness === task.harness && choice.model === task.model)?.name ?? task.model}\n${task.prompt}${task.acceptance?.length ? `\nDone when: ${task.acceptance.join("; ")}` : ""}\nFiles: ${task.files.join(", ")}\nDepends on: ${task.dependsOn.join(", ") || "None"}`,
     ),
   ].join("\n\n");
 }

@@ -3,6 +3,11 @@
   "compilerOptions": {
     "types": ["vite/client"]
   },
-  "include": ["managed-fleet.tsx", "managed-fleet.spec.ts"],
+  "include": [
+    "managed-fleet.tsx",
+    "managed-fleet.spec.ts",
+    "update-surfaces.tsx",
+    "update-surfaces.spec.ts"
+  ],
   "exclude": []
 }

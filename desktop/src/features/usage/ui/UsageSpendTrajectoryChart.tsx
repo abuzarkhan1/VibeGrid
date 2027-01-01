@@ -1,14 +1,18 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-} from "react";
+import { useMemo } from "react";
 import type { CostSeriesPoint, CostSummary } from "../model/usageCost";
 import { formatUsd } from "../model/modelPricing";
+import { formatDay, niceScale } from "../model/usageTimeline";
+import type { UsageBudget } from "../../settings/model/usageBudget";
+import {
+  ChartFrame,
+  Crosshair,
+  Legend,
+  PLOT,
+  useChartWidth,
+  useInspection,
+  XAxis,
+  YAxis,
+} from "./UsageChart";
 import {
   BusyNote,
   ChartTooltip,
@@ -16,17 +20,15 @@ import {
   SourceBadge,
   UsageCard,
 } from "./UsagePrimitives";
-import type { UsageBudget } from "../../settings/model/usageBudget";
 
 const HEIGHT = 240;
-const PAD_TOP = 14;
-const PAD_BOTTOM = 26;
-const PAD_LEFT = 52;
-const PAD_RIGHT = 12;
+const SPEND = "var(--usage-1)";
+const BASELINE = "var(--color-content-muted)";
 
 type TrajectoryPoint = {
   key: string;
   label: string;
+  title: string;
   actualUsd: number;
   baselineUsd: number;
   netSavingsUsd: number;
@@ -44,26 +46,12 @@ export function UsageSpendTrajectoryChart({
   budget?: UsageBudget;
   loading?: boolean;
 }) {
-  const wrap = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(600);
-  const [inspected, setInspected] = useState<number | null>(null);
-  const hintId = useId();
-
-  useEffect(() => {
-    const element = wrap.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver((entries) => {
-      const next = entries[0]?.contentRect.width;
-      if (next && next > 0) setWidth(Math.round(next));
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
+  const [measure, width] = useChartWidth();
   const points = useMemo<TrajectoryPoint[]>(() => {
     return costPoints.map((point) => ({
       key: point.bucket,
-      label: point.bucket,
+      label: formatDay(point.bucket),
+      title: formatDay(point.bucket),
       actualUsd: point.cumulativeEstimatedUsd ?? point.estimatedUsd,
       baselineUsd: point.cumulativeBaselineUsd ?? (point.baselineUsd || point.estimatedUsd),
       netSavingsUsd: point.cumulativeNetSavingsUsd ?? (point.netSavingsUsd || 0),
@@ -71,28 +59,26 @@ export function UsageSpendTrajectoryChart({
     }));
   }, [costPoints]);
 
-  const budgetLimit = budget?.enabled && budget.monthlyBudgetUsd ? budget.monthlyBudgetUsd : null;
-
-  const maxCost = useMemo(() => {
-    let peak = budgetLimit ?? 0;
-    for (const p of points) {
-      if (p.actualUsd > peak) peak = p.actualUsd;
-      if (p.baselineUsd > peak) peak = p.baselineUsd;
-    }
-    return peak > 0 ? peak * 1.15 : 10;
-  }, [points, budgetLimit]);
-
-  const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
-  const plotHeight = Math.max(1, HEIGHT - PAD_TOP - PAD_BOTTOM);
+  const peak = points.reduce(
+    (best, point) => Math.max(best, point.actualUsd, point.baselineUsd),
+    0,
+  );
+  const budgetLimit =
+    budget?.enabled && budget.monthlyBudgetUsd ? budget.monthlyBudgetUsd : null;
+  const budgetInView = budgetLimit != null && budgetLimit <= peak * 1.6;
+  const scale = niceScale(budgetInView ? Math.max(peak, budgetLimit) : peak);
+  const maxCost = scale.max;
+  const plotWidth = Math.max(1, width - PLOT.left - PLOT.right);
+  const plotHeight = HEIGHT - PLOT.top - PLOT.bottom;
 
   const xFor = (index: number) => {
-    if (points.length <= 1) return PAD_LEFT + plotWidth / 2;
-    return PAD_LEFT + (index / (points.length - 1)) * plotWidth;
+    if (points.length <= 1) return PLOT.left + plotWidth / 2;
+    return PLOT.left + (index / (points.length - 1)) * plotWidth;
   };
 
   const yFor = (value: number) => {
     const fraction = Math.max(0, Math.min(1, value / maxCost));
-    return PAD_TOP + plotHeight * (1 - fraction);
+    return PLOT.top + plotHeight * (1 - fraction);
   };
 
   const actualPath = useMemo(() => {
@@ -170,100 +156,80 @@ export function UsageSpendTrajectoryChart({
     const line = points
       .map((p, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(p.actualUsd).toFixed(1)}`)
       .join(" ");
-    const zeroY = (PAD_TOP + plotHeight).toFixed(1);
+    const zeroY = (PLOT.top + plotHeight).toFixed(1);
     return `${line} L ${xFor(points.length - 1).toFixed(1)} ${zeroY} L ${xFor(0).toFixed(1)} ${zeroY} Z`;
   }, [points, plotWidth, maxCost]);
 
-  const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
-    if (points.length === 0) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - rect.left - PAD_LEFT;
-    const index = Math.round((x / plotWidth) * (points.length - 1));
-    const clamped = Math.max(0, Math.min(points.length - 1, index));
-    setInspected(clamped);
-  };
-
-  const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
-    if (points.length === 0) return;
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      setInspected((curr) => (curr == null ? points.length - 1 : Math.max(0, curr - 1)));
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      setInspected((curr) => (curr == null ? 0 : Math.min(points.length - 1, curr + 1)));
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      setInspected(0);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      setInspected(points.length - 1);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      setInspected(null);
-    }
-  };
-
+  const xs = points.map((_, index) => xFor(index));
+  const inspection = useInspection(points.length);
+  const inspected = inspection.index;
   const inspectedPoint = inspected != null ? points[inspected] : null;
 
   return (
     <UsageCard
       title="Spend & Savings Trajectory"
+      description="Running total across this range"
       badge={<SourceBadge source="estimate" />}
       action={
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-content/60">
-          {costSummary.netSavingsUsd >= 0 ? (
-            <span className="rounded bg-state-done/10 px-1.5 py-0.5 font-medium text-state-done">
-              Saved {formatUsd(costSummary.netSavingsUsd)} ({costSummary.savingsMultiplier.toFixed(1)}x ROI)
-            </span>
-          ) : (
-            <span className="rounded bg-state-waiting/10 px-1.5 py-0.5 font-medium text-state-waiting-fg">
-              +{formatUsd(Math.abs(costSummary.netSavingsUsd))} cache write overhead
-            </span>
-          )}
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block size-2 rounded-full bg-[var(--color-chart-1)]" />
-            Actual spend
+        costSummary.netSavingsUsd >= 0 ? (
+          <span className="usage-good rounded-full px-2.5 py-1 text-[11px] font-medium">
+            Saved {formatUsd(costSummary.netSavingsUsd)} ({costSummary.savingsMultiplier.toFixed(1)}x cheaper)
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block size-2 rounded-full border border-dashed border-content-muted" />
-            Baseline (no cache)
+        ) : (
+          <span className="rounded-full bg-state-waiting/12 px-2.5 py-1 text-[11px] font-medium text-state-waiting-fg">
+            +{formatUsd(Math.abs(costSummary.netSavingsUsd))} cache write overhead
           </span>
-          {budgetLimit ? (
-            <span className="flex items-center gap-1.5 text-state-danger">
-              <span className="inline-block h-0.5 w-3 bg-state-danger" />
-              Budget (${budgetLimit})
-            </span>
-          ) : null}
-        </div>
+        )
       }
     >
-      <div ref={wrap} className="relative flex flex-col gap-2">
-        {loading ? (
-          <BusyNote />
-        ) : points.length === 0 ? (
-          <EmptyNote>No spend records for this period.</EmptyNote>
+      <div>
+        {points.length === 0 ? (
+          loading ? <BusyNote /> : <EmptyNote>No spend records for this period.</EmptyNote>
         ) : (
           <>
-            <svg
-              viewBox={`0 0 ${width} ${HEIGHT}`}
-              width={width}
+            <ChartFrame
+              label="Estimated running spend against the same work without caching. Use arrow keys to inspect."
               height={HEIGHT}
-              role="img"
-              tabIndex={0}
-              aria-describedby={hintId}
-              onPointerMove={onPointerMove}
-              onPointerLeave={() => setInspected(null)}
-              onKeyDown={onKeyDown}
-              className="select-none focus-visible:outline-2 focus-visible:outline-ring"
+              width={width}
+              measure={measure}
+              count={points.length}
+              xs={xs}
+              inspection={inspection}
+              tooltip={(index) => {
+                const point = points[index];
+                return (
+                  <ChartTooltip
+                    title={point.title}
+                    rows={[
+                      { label: "Actual spend", value: formatUsd(point.actualUsd), color: SPEND },
+                      { label: "Without cache", value: formatUsd(point.baselineUsd), color: BASELINE },
+                      {
+                        label: point.netSavingsUsd >= 0 ? "Saved" : "Cache overhead",
+                        value:
+                          point.netSavingsUsd >= 0
+                            ? formatUsd(point.netSavingsUsd)
+                            : `+${formatUsd(Math.abs(point.netSavingsUsd))}`,
+                      },
+                    ]}
+                    note={
+                      point.netSavingsUsd < 0
+                        ? "Writing to the cache has cost more than reading from it saved."
+                        : point.unpricedTokens > 0
+                          ? "Some tokens have no published price and are excluded."
+                          : undefined
+                    }
+                  />
+                );
+              }}
             >
               <defs>
                 <linearGradient id="spend-grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--color-chart-1)" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity="0.0" />
+                  <stop offset="0%" stopColor="var(--usage-1)" stopOpacity="0.25" />
+                  <stop offset="100%" stopColor="var(--usage-1)" stopOpacity="0.0" />
                 </linearGradient>
                 <linearGradient id="savings-fill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--color-state-done)" stopOpacity="0.18" />
-                  <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity="0.08" />
+                  <stop offset="100%" stopColor="var(--usage-1)" stopOpacity="0.08" />
                 </linearGradient>
                 <linearGradient id="surcharge-fill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--color-state-danger)" stopOpacity="0.22" />
@@ -271,53 +237,9 @@ export function UsageSpendTrajectoryChart({
                 </linearGradient>
               </defs>
 
-              {[0, 0.5, 1].map((pct) => {
-                const y = PAD_TOP + plotHeight * (1 - pct);
-                const value = maxCost * pct;
-                return (
-                  <g key={pct}>
-                    <line
-                      x1={PAD_LEFT}
-                      y1={y}
-                      x2={PAD_LEFT + plotWidth}
-                      y2={y}
-                      stroke="currentColor"
-                      strokeOpacity="0.08"
-                    />
-                    <text
-                      x={PAD_LEFT - 8}
-                      y={y + 3}
-                      textAnchor="end"
-                      className="fill-content/40 text-[9px] tabular-nums font-mono"
-                    >
-                      {formatUsd(value)}
-                    </text>
-                  </g>
-                );
-              })}
+              <YAxis ticks={scale.ticks} y={yFor} width={width} format={formatUsd} />
 
-              {budgetLimit && yFor(budgetLimit) >= PAD_TOP ? (
-                <g>
-                  <line
-                    x1={PAD_LEFT}
-                    y1={yFor(budgetLimit)}
-                    x2={PAD_LEFT + plotWidth}
-                    y2={yFor(budgetLimit)}
-                    stroke="var(--color-state-danger)"
-                    strokeWidth="1.5"
-                    strokeDasharray="4 3"
-                  />
-                  <text
-                    x={PAD_LEFT + plotWidth - 4}
-                    y={yFor(budgetLimit) - 4}
-                    textAnchor="end"
-                    className="fill-state-danger text-[9px] font-medium"
-                  >
-                    Budget Cap (${budgetLimit})
-                  </text>
-                </g>
-              ) : null}
-
+              <g className="usage-reveal">
               {savingsArea ? (
                 <path d={savingsArea} fill="url(#savings-fill)" />
               ) : null}
@@ -334,7 +256,7 @@ export function UsageSpendTrajectoryChart({
                   fill="none"
                   stroke="var(--color-content-muted)"
                   strokeWidth="1.5"
-                  strokeDasharray="3 3"
+                  strokeDasharray="5 4"
                 />
               ) : null}
 
@@ -342,97 +264,65 @@ export function UsageSpendTrajectoryChart({
                 <path
                   d={actualPath}
                   fill="none"
-                  stroke="var(--color-chart-1)"
-                  strokeWidth="2.5"
+                  stroke="var(--usage-1)"
+                  strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
               ) : null}
 
-              {inspectedPoint && inspected != null ? (
-                <g data-usage-crosshair>
+              </g>
+
+              {budgetInView && budgetLimit ? (
+                <g>
                   <line
-                    x1={xFor(inspected)}
-                    y1={PAD_TOP}
-                    x2={xFor(inspected)}
-                    y2={PAD_TOP + plotHeight}
-                    stroke="currentColor"
-                    strokeOpacity="0.25"
-                    strokeDasharray="2 2"
+                    x1={PLOT.left}
+                    x2={width - PLOT.right}
+                    y1={yFor(budgetLimit)}
+                    y2={yFor(budgetLimit)}
+                    className="stroke-content-muted"
+                    strokeWidth={1.5}
+                    strokeDasharray="6 4"
                   />
-                  <circle
-                    cx={xFor(inspected)}
-                    cy={yFor(inspectedPoint.actualUsd)}
-                    r="4"
-                    fill="var(--color-chart-1)"
-                    stroke="var(--color-background-base)"
-                    strokeWidth="2"
-                  />
-                  <circle
-                    cx={xFor(inspected)}
-                    cy={yFor(inspectedPoint.baselineUsd)}
-                    r="3.5"
-                    fill="var(--color-content-muted)"
-                    stroke="var(--color-background-base)"
-                    strokeWidth="1.5"
-                  />
+                  <text
+                    x={PLOT.left + 4}
+                    y={yFor(budgetLimit) - 6}
+                    className="fill-content text-[10px] font-medium"
+                  >
+                    Monthly budget ${budgetLimit}
+                  </text>
                 </g>
               ) : null}
-            </svg>
-
-            {inspectedPoint && inspected != null ? (
-              <div
-                data-usage-tooltip
-                className="absolute z-10 pointer-events-none"
-                style={{
-                  left: Math.max(
-                    12,
-                    Math.min(width - 230, xFor(inspected) - 110),
-                  ),
-                  top:
-                    yFor(inspectedPoint.actualUsd) > 130
-                      ? Math.max(10, yFor(inspectedPoint.actualUsd) - 115)
-                      : yFor(inspectedPoint.actualUsd) + 16,
-                }}
-              >
-                <ChartTooltip
-                  title={inspectedPoint.label}
-                  rows={[
-                    {
-                      label: "Actual Spend",
-                      value: formatUsd(inspectedPoint.actualUsd),
-                      swatch: "bg-[var(--color-chart-1)]",
-                    },
-                    {
-                      label: "Baseline Cost (no cache)",
-                      value: formatUsd(inspectedPoint.baselineUsd),
-                      swatch: "bg-content-muted",
-                    },
-                    {
-                      label:
-                        inspectedPoint.netSavingsUsd >= 0
-                          ? "Net Savings"
-                          : "Cache Overhead",
-                      value:
-                        inspectedPoint.netSavingsUsd >= 0
-                          ? formatUsd(inspectedPoint.netSavingsUsd)
-                          : `+${formatUsd(Math.abs(inspectedPoint.netSavingsUsd))} surcharge`,
-                      swatch:
-                        inspectedPoint.netSavingsUsd >= 0
-                          ? "bg-state-done"
-                          : "bg-state-danger",
-                    },
+              <XAxis
+                labels={points.map((point) => point.label)}
+                xs={xs}
+                width={width}
+                height={HEIGHT}
+              />
+              {inspectedPoint && inspected != null ? (
+                <Crosshair
+                  x={xs[inspected]}
+                  height={HEIGHT}
+                  points={[
+                    { y: yFor(inspectedPoint.baselineUsd), color: BASELINE },
+                    { y: yFor(inspectedPoint.actualUsd), color: SPEND },
                   ]}
-                  note={
-                    inspectedPoint.netSavingsUsd < 0
-                      ? `+${formatUsd(Math.abs(inspectedPoint.netSavingsUsd))} cache write penalty (write surcharges exceeded read hits; 0 reads)`
-                      : inspectedPoint.unpricedTokens > 0
-                        ? "*Includes unpriced fallback estimates"
-                        : undefined
-                  }
                 />
-              </div>
-            ) : null}
+              ) : null}
+            </ChartFrame>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <Legend
+                entries={[
+                  { label: "Actual spend", color: SPEND, line: true },
+                  { label: "Same work without caching", color: BASELINE, line: true },
+                ]}
+              />
+              {budgetLimit && !budgetInView ? (
+                <span className="text-[11px] text-content-muted">
+                  Well under your ${budgetLimit} monthly budget
+                </span>
+              ) : null}
+            </div>
           </>
         )}
 
@@ -450,7 +340,7 @@ export function UsageSpendTrajectoryChart({
             <tbody>
               {points.map((p) => (
                 <tr key={p.key}>
-                  <td>{p.label}</td>
+                  <td>{p.key}</td>
                   <td>{formatUsd(p.actualUsd)}</td>
                   <td>{formatUsd(p.baselineUsd)}</td>
                   <td>{formatUsd(p.netSavingsUsd)}</td>

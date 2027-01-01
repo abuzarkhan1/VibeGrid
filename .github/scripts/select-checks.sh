@@ -7,8 +7,8 @@ if [[ "${1:-}" != "pull_request" ]]; then
   exit 0
 fi
 
-docs='^(docs/|social/|[^/]+\.md$)'
-no_rust='^(docs/|social/|.*\.md$|desktop/package(-lock)?\.json$|desktop/tests/|desktop/src/.*\.(tsx|css)$)'
+docs='^(docs/|social/|mobile/|[^/]+\.md$)'
+no_rust='^(docs/|social/|mobile/|.*\.md$|desktop/package(-lock)?\.json$|desktop/tests/|desktop/src/.*\.(tsx|css)$)'
 
 files="$(git diff --name-only HEAD^1 HEAD)"
 web=false

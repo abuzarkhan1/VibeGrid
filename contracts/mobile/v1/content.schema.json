@@ -1,0 +1,489 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/mobile/v1/content.schema.json",
+  "title": "Content",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ChangesList"
+    },
+    {
+      "$ref": "#/$defs/Diff"
+    },
+    {
+      "$ref": "#/$defs/FileList"
+    },
+    {
+      "$ref": "#/$defs/FileText"
+    },
+    {
+      "$ref": "#/$defs/SearchResult"
+    },
+    {
+      "$ref": "#/$defs/TerminalOutput"
+    }
+  ],
+  "$defs": {
+    "File": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "folder",
+            "link"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "kind"
+      ],
+      "additionalProperties": true
+    },
+    "ChangesList": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "enum": [
+            "workingTree"
+          ]
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "head": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "indexId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "upstreamId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "upstream": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "ahead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "behind": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fileId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "status": {
+                "enum": [
+                  "added",
+                  "deleted",
+                  "untracked",
+                  "modified"
+                ]
+              },
+              "additions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "deletions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "staged": {
+                "type": "boolean"
+              },
+              "unstaged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "fileId",
+              "path",
+              "status",
+              "additions",
+              "deletions",
+              "staged",
+              "unstaged"
+            ],
+            "additionalProperties": true
+          },
+          "maxItems": 500
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "scope",
+        "revision",
+        "files",
+        "truncated"
+      ],
+      "additionalProperties": true
+    },
+    "Diff": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "hunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "header": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "context",
+                        "add",
+                        "del"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "old": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "new": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "text"
+                  ],
+                  "additionalProperties": true
+                },
+                "maxItems": 5000
+              }
+            },
+            "required": [
+              "header",
+              "lines"
+            ],
+            "additionalProperties": true
+          },
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "fileId",
+        "path",
+        "status",
+        "revision",
+        "binary",
+        "truncated",
+        "hunks"
+      ],
+      "additionalProperties": true
+    },
+    "FileList": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/File"
+          },
+          "maxItems": 500
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "folderId",
+        "path",
+        "entries",
+        "truncated"
+      ],
+      "additionalProperties": true
+    },
+    "FileText": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "editable": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 262144
+        },
+        "eol": {
+          "enum": [
+            "lf",
+            "crlf"
+          ]
+        }
+      },
+      "required": [
+        "fileId",
+        "path",
+        "size",
+        "binary",
+        "truncated",
+        "editable",
+        "revision",
+        "text",
+        "eol"
+      ],
+      "additionalProperties": true
+    },
+    "SearchResult": {
+      "type": "object",
+      "properties": {
+        "hits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "session",
+                  "file",
+                  "content"
+                ]
+              },
+              "projectId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "snippet": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "projectId",
+              "id",
+              "title"
+            ],
+            "additionalProperties": true
+          },
+          "maxItems": 30
+        },
+        "nextPage": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "hits"
+      ],
+      "additionalProperties": true
+    },
+    "TerminalOutput": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string",
+          "maxLength": 400000
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "gap": {
+          "type": "boolean"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "data",
+        "cursor",
+        "gap",
+        "closed"
+      ],
+      "additionalProperties": true
+    },
+    "SearchRequest": {
+      "type": "object",
+      "properties": {
+        "projectIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+          },
+          "minItems": 1,
+          "maxItems": 200
+        },
+        "scope": {
+          "enum": [
+            "sessions",
+            "files",
+            "content"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "projectIds",
+        "scope",
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "TerminalInput": {
+      "type": "object",
+      "properties": {
+        "leaseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:~=-]{1,512}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "leaseId",
+        "sequence",
+        "data"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

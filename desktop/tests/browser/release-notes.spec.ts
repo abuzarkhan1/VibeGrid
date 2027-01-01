@@ -51,3 +51,29 @@ test("keeps the title and actions in view as the notes scroll", async ({
   await done.click();
   await expect(dialog).toHaveCount(0);
 });
+
+test("jumps between topics and follows the reader", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(release.replace("0.17.6", "0.20.0"));
+  await page.getByRole("button", { name: "Read full notes" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "VibeGrid 0.20.0 release notes",
+  });
+  const topics = dialog.getByRole("navigation", { name: "Topics" });
+  const content = dialog.getByRole("region", { name: "Release details" });
+  await expect(content).toBeFocused();
+  await topics.getByRole("button", { name: "Board" }).click();
+  await expect(topics.locator('[aria-current="true"]')).toHaveText("Board");
+  const heading = content.getByRole("heading", { name: "Board" });
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const gap = async () =>
+    (await heading.boundingBox())!.y - (await content.boundingBox())!.y;
+  await expect.poll(gap).toBeGreaterThanOrEqual(14);
+  await expect.poll(gap).toBeLessThan(40);
+
+  await content.focus();
+  await page.keyboard.press("End");
+  await expect(topics.locator('[aria-current="true"]')).toHaveText("Privacy");
+  await page.keyboard.press("Home");
+  await expect(topics.locator('[aria-current="true"]')).toHaveText("Agents");
+});

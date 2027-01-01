@@ -88,11 +88,11 @@ function ModelCostRow({ cost, max }: { cost: ModelCost; max: number }) {
           {priced || reported > 0 ? formatUsd(score) : "—"}
         </span>
       </div>
-      <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-content/10">
+      <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-usage-accent/15">
         <span
           data-model-bar-fill={cost.modelId}
           className={`block h-full rounded-full ${
-            priced ? "bg-accent/60" : "bg-content/25"
+            priced ? "bg-usage-accent" : "bg-content/25"
           }`}
           style={{ width: `${max > 0 ? (score / max) * 100 : 0}%` }}
         />

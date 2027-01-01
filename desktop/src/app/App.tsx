@@ -98,6 +98,8 @@ type AppProps = {
 };
 
 import { TeammateDialogsHost } from "../features/teammates/ui/TeammateDialogsHost";
+import { PhoneRequests } from "../features/mobile/ConfirmPhone";
+import { useMobileBridge } from "../features/mobile/useMobileBridge";
 import { useTeammateWorkspaceBridge } from "./hooks/useTeammateWorkspaceBridge";
 
 const CREW_PRELOAD_DELAY_MS = 2_500;
@@ -149,6 +151,7 @@ function Workspace({
   const state8 = { ...state7, ...part8 };
   const part9 = useWorkspaceChrome(state8);
   const state9 = { ...state8, ...part9 };
+  useMobileBridge(state9);
   useTeammateWorkspaceBridge({
     sessionsRef: state9.sessionsRef,
     setSessions: state9.setSessions,
@@ -1241,10 +1244,8 @@ function Workspace({
                 onClose={() => setWhatsNewVersion(null)}
               />
             ) : null}
-            <WhatsNewAnnouncement
-              version={announcementVersion}
-              onOpenNotes={onOpenWhatsNew}
-            />
+            <PhoneRequests />
+            <WhatsNewAnnouncement version={announcementVersion} />
             {onboardingOpen ? (
               <OnboardingDialog
                 suspended={settingsOpen}

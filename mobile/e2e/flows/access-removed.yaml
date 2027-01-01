@@ -1,0 +1,11 @@
+appId: com.vibegrid.mobile.fixture
+---
+- launchApp:
+    clearState: true
+    arguments:
+      scenario: revoked
+- extendedWaitUntil:
+    visible: "Access removed"
+    timeout: 10000
+- assertNotVisible:
+    id: "Home.session.fixture"

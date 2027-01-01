@@ -183,7 +183,18 @@ const fixtureInvoke = async (
     return;
   }
   if (command === "control_load") return null;
-  if (command === "mobile_status") return { enabled: false };
+  if (command === "mobile_status")
+    return {
+      enabled: false,
+      state: "off",
+      port: 443,
+      ports: [443, 8443, 10000],
+      origin: null,
+      problem: null,
+      signals: {},
+      devices: [],
+      previews: [],
+    };
   if (command === "reminder_list") return [];
   if (command === "reminder_take_open") return null;
   if (

@@ -114,6 +114,149 @@ describe("CrewHqView", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps paused work on the desk and hides a failure that was retried", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const now = Date.now();
+    const base = {
+      teammateId: "fe",
+      targetProjectCwd: "/repo",
+      stoppedByUser: false,
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    updateTeammatesState((prev) => ({
+      ...prev,
+      tasks: [
+        { ...base, taskId: "p", title: "Paused work", state: "idle", progress: { pausedAt: now } },
+        { ...base, taskId: "f", title: "Flaky", state: "failed" },
+        { ...base, taskId: "g", title: "Broken", state: "failed" },
+        { ...base, taskId: "f2", title: "Flaky", state: "queued", createdAt: now + 1 },
+      ],
+    }));
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(CrewHqView, {
+          sessions: [],
+          onOpenTeammate: () => {},
+          onOpenTask: () => {},
+        }),
+      );
+    });
+    const paused = host.querySelector('[aria-label="Paused"]')!;
+    expect(paused.textContent).toContain("Paused work");
+    expect(paused.querySelector(".tm-btn")?.textContent).toBe("Resume");
+    const failed = host.querySelector('[aria-label="Failed today"]')!;
+    expect(failed.textContent).toContain("Broken");
+    expect(failed.textContent).not.toContain("Flaky");
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Flaky actions"]')!;
+    await act(async () => trigger.click());
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    items[0]!.focus();
+    await act(async () => {
+      items[0]!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      );
+    });
+    expect(document.activeElement).toBe(items[1]);
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it("answers a teammate question without leaving Mission Control", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    updateTeammatesState((prev) => ({
+      ...prev,
+      profiles: [
+        {
+          id: "qa",
+          kind: "specialist",
+          name: "QA",
+          role: "Tests",
+          mascot: { shape: "star", color: "#2fb36b" },
+          scope: { projects: "all", paths: [] },
+          chatModelSelection: { harness: "codex", model: "gpt-5" },
+          autonomy: "auto",
+          pinnedSkills: [],
+          pinned: true,
+          sessionId: "s-qa",
+          status: "waiting",
+          revision: 1,
+          createdAt: 0,
+          updatedAt: 0,
+          instructions: "",
+          memory: "",
+          rules: [],
+        },
+      ],
+    }));
+    const sessions = [
+      {
+        id: "s-qa",
+        harness: "codex",
+        model: "gpt-5",
+        cwd: "/repo",
+        blocks: [],
+        pendingQuestion: {
+          requestId: 7,
+          questions: [
+            {
+              id: "q1",
+              prompt: "Allow retries in CI?",
+              multiSelect: false,
+              allowCustom: false,
+              options: [
+                { id: "yes", label: "Allow retries" },
+                { id: "no", label: "Keep it deterministic" },
+              ],
+            },
+          ],
+        },
+      },
+    ] as unknown as Session[];
+    const onQuestionReply = vi.fn();
+    const onOpenTeammate = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(CrewHqView, {
+          sessions,
+          onQuestionReply,
+          onOpenTeammate,
+          onOpenTask: () => {},
+        }),
+      );
+    });
+    const section = host.querySelector("#crew-hq-attention");
+    expect(section?.textContent).toContain("Needs you");
+    expect(section?.textContent).toContain("Allow retries in CI?");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    });
+    expect(section?.querySelector('[aria-pressed="true"]')).toBeNull();
+    const buttons = () => [...section!.querySelectorAll<HTMLButtonElement>("button")];
+    await act(async () => {
+      buttons().find((b) => b.textContent?.includes("Keep it deterministic"))!.click();
+    });
+    const submit = buttons().find((b) => /send|submit|reply|continue/i.test(b.textContent ?? ""));
+    if (submit && !onQuestionReply.mock.calls.length)
+      await act(async () => {
+        submit.click();
+      });
+    expect(onQuestionReply).toHaveBeenCalledWith("s-qa", 7, expect.anything());
+    expect(onOpenTeammate).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
   it("shows a localized Watches paused pill with a Resume button and resumes via command", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     isTauriMock.mockReturnValue(true);

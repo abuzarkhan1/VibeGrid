@@ -243,41 +243,80 @@ fn is_on_battery_power() -> bool {
     false
 }
 
-#[cfg(target_os = "macos")]
-fn sync_launch_agent_plist(enabled: bool) {
-    let Some(home) = crate::dirs_home() else {
-        return;
-    };
-    let dir = std::path::PathBuf::from(home)
-        .join("Library")
-        .join("LaunchAgents");
-    let plist_path = dir.join("com.vibegrid.desktop.plist");
-    if !enabled {
-        let _ = std::fs::remove_file(&plist_path);
-        return;
+fn legacy_login_agent() -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
     }
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(&dir);
-    let plist = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.vibegrid.desktop</string>
-  <key>ProgramArguments</key><array><string>{}</string></array>
-  <key>RunAtLoad</key><true/>
-</dict>
-</plist>
-"#,
-        exe.display()
-    );
-    let _ = std::fs::write(plist_path, plist);
+    crate::dirs_home().map(|home| {
+        std::path::PathBuf::from(home).join("Library/LaunchAgents/com.vibegrid.desktop.plist")
+    })
 }
 
-#[cfg(not(target_os = "macos"))]
-fn sync_launch_agent_plist(_enabled: bool) {}
+fn remove_legacy_login_agent(path: Option<&std::path::Path>) -> Result<(), String> {
+    match path.map(std::fs::remove_file) {
+        Some(Err(error)) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("Could not update the login item: {error}"))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn login_item(app: &AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    if legacy_login_agent().is_some_and(|path| path.exists()) {
+        return Ok(true);
+    }
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn set_login_item(app: &AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let login = app.autolaunch();
+    if enabled {
+        login.enable().map_err(|error| error.to_string())?;
+    } else if login.is_enabled().unwrap_or(false) {
+        login.disable().map_err(|error| error.to_string())?;
+    }
+    remove_legacy_login_agent(legacy_login_agent().as_deref())?;
+    let enabled = login_item(app)?;
+    if let Some(mgr) = app.try_state::<CrewReliabilityManager>() {
+        let mut next = mgr.ensure_loaded(app);
+        if next.launch_at_login != enabled {
+            next.launch_at_login = enabled;
+            if let Ok(mut guard) = mgr.state.lock() {
+                guard.launch_at_login = enabled;
+            }
+            if let Some(store) = app.try_state::<SessionStore>() {
+                if let Ok(conn) = store.lock_conn() {
+                    let _ = save_prefs_db(&conn, &next);
+                }
+            }
+            notify_reliability_changed(app, &next);
+        }
+    }
+    Ok(enabled)
+}
+
+pub(crate) fn follow_power_source(app: &AppHandle) {
+    const CHECK: std::time::Duration = std::time::Duration::from_secs(60);
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(CHECK);
+        let Some(mgr) = app.try_state::<CrewReliabilityManager>() else {
+            return;
+        };
+        let cfg = mgr.ensure_loaded(&app);
+        if cfg.keep_awake && !cfg.keep_awake_on_battery {
+            let on_battery = is_on_battery_power();
+            sync_keep_awake(&app, &mgr.ensure_loaded(&app), on_battery);
+        }
+    });
+}
 
 pub(crate) fn evaluate_quit_guard(
     mode: &str,
@@ -529,29 +568,20 @@ pub async fn crew_set_launch_at_login(
     app: AppHandle,
     enabled: bool,
 ) -> Result<CrewReliabilityState, String> {
-    let mgr = app.state::<CrewReliabilityManager>();
-    let _ = mgr.ensure_loaded(&app);
-    let next = {
-        let mut guard = mgr
-            .state
-            .lock()
-            .map_err(|_| "CrewReliability lock poisoned".to_string())?;
-        guard.launch_at_login = enabled;
-        guard.clone()
-    };
-    if let Some(store) = app.try_state::<SessionStore>() {
-        if let Ok(conn) = store.lock_conn() {
-            let _ = save_prefs_db(&conn, &next);
-        }
-    }
-    let _ = tauri::async_runtime::spawn_blocking(move || sync_launch_agent_plist(enabled)).await;
-    Ok(next)
+    let worker = app.clone();
+    tauri::async_runtime::spawn_blocking(move || set_login_item(&worker, enabled))
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(app.state::<CrewReliabilityManager>().ensure_loaded(&app))
 }
 
 #[tauri::command]
 pub async fn crew_get_reliability_state(app: AppHandle) -> Result<CrewReliabilityState, String> {
     let mgr = app.state::<CrewReliabilityManager>();
-    let state = mgr.ensure_loaded(&app);
+    let mut state = mgr.ensure_loaded(&app);
+    if let Ok(enabled) = login_item(&app) {
+        state.launch_at_login = enabled;
+    }
     let on_batt = tauri::async_runtime::spawn_blocking(is_on_battery_power)
         .await
         .unwrap_or(false);
@@ -624,6 +654,17 @@ mod tests {
         };
         save_prefs_db(&conn, &saved).unwrap();
         assert_eq!(load_prefs_db(&conn).unwrap(), saved);
+    }
+
+    #[test]
+    fn the_login_agent_from_older_builds_is_removed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("com.vibegrid.desktop.plist");
+        std::fs::write(&path, "plist").unwrap();
+        assert_eq!(remove_legacy_login_agent(Some(&path)), Ok(()));
+        assert!(!path.exists());
+        assert_eq!(remove_legacy_login_agent(Some(&path)), Ok(()));
+        assert_eq!(remove_legacy_login_agent(None), Ok(()));
     }
 
     #[test]

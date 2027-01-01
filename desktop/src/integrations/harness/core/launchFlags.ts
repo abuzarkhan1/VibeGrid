@@ -108,6 +108,14 @@ export const LAUNCH_FLAGS: Record<HarnessId, HarnessLaunchFlags> = {
     source: "https://platform.stepfun.ai/docs/en/step-code/reference/cli",
     verified: "2026-12-31",
   },
+  // EXTERNAL(WorkBuddy Code): `--dangerously-skip-permissions` still asks before commands the CLI
+  // rates high or critical risk.
+  codebuddy: {
+    mode: "flag",
+    flag: "--dangerously-skip-permissions",
+    source: "https://www.codebuddy.ai/docs/cli/cli-reference",
+    verified: "2026-12-31",
+  },
   devin: {
     // EXTERNAL(Devin CLI): Devin CLI's `--permission-mode` flag expects `dangerous`, unlike
     // Claude CLI's permission mode spellings.
@@ -602,6 +610,43 @@ export const SANDBOX_CAPABILITIES: Record<
       "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
       "--approval-mode auto",
       "VibeGrid auto-allows the requests Step Code still raises.",
+      "2026-12-31",
+    ),
+  },
+  codebuddy: {
+    "read-only": cap(
+      "rpc",
+      "https://www.codebuddy.ai/docs/cli/acp",
+      "session/set_mode modeId=default with --disallowedTools Write Edit Bash",
+      "The tools that change files or run commands are removed while planning.",
+      "2026-12-31",
+    ),
+    supervised: cap(
+      "rpc",
+      "https://www.codebuddy.ai/docs/cli/acp",
+      "session/set_mode modeId=default",
+      undefined,
+      "2026-12-31",
+    ),
+    "auto-accept-edits": cap(
+      "rpc",
+      "https://www.codebuddy.ai/docs/cli/acp",
+      "session/set_mode modeId=default",
+      "VibeGrid auto-allows edit requests; commands still ask for approval.",
+      "2026-12-31",
+    ),
+    auto: cap(
+      "rpc",
+      "https://www.codebuddy.ai/docs/cli/acp",
+      "session/set_mode modeId=default",
+      "VibeGrid does not use WorkBuddy Code's own Auto reviewer; commands and edits still ask for approval.",
+      "2026-12-31",
+    ),
+    "full-access": cap(
+      "rpc",
+      "https://www.codebuddy.ai/docs/cli/acp",
+      "session/set_mode modeId=default",
+      "VibeGrid auto-allows every permission request; WorkBuddy Code keeps its safe default mode.",
       "2026-12-31",
     ),
   },

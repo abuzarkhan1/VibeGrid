@@ -5,7 +5,7 @@ export const THEME_COMMAND: BuiltinSkill = {
   kind: "builtin",
   name: "theme",
   invocation: "theme",
-  description: "Build a theme from a prompt, screenshot or mood board",
+  description: "Make or adjust a theme from a description, palette name or image",
   scope: "builtin",
   source: "vibegrid",
 };

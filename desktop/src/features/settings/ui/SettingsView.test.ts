@@ -141,12 +141,13 @@ beforeEach(() => {
   root = createRoot(container);
   onSelectSection = vi.fn();
   vi.mocked(invoke).mockReset().mockImplementation(async command =>
-    command === "browser_vault_cookie_sources"
+    command === "browser_vault_cookie_sources" || command.startsWith("usage_query_")
       ? []
       : command === "mobile_status"
         ? {
-            enabled: false, listening: false, name: "Desktop", fingerprint: null,
-            openRouter: true, remoteAddress: "", routerStatus: "Off", addresses: [], devices: [],
+            enabled: false, port: 443, ports: [443], state: "disabled", problem: null,
+            origin: null, hostName: "Desktop", inviteOpen: false, pending: null, devices: [],
+            leases: [], previews: [], confirmations: [], signals: {}, audit: [], keepAwakeUntil: null,
           }
         : undefined);
 });
@@ -1431,7 +1432,10 @@ describe("settings pages", () => {
       const expected = SETTINGS_INDEX.filter(
         (entry) => entry.section === section,
       ).map((entry) => entry.id);
-      expect(renderedSettingIds().sort()).toEqual(expected.sort());
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(renderedSettingIds().sort()).toEqual(expected.sort());
+      });
     },
   );
 
@@ -1527,6 +1531,8 @@ describe("settings pages", () => {
           container.querySelector(".settings-surface"),
           `${section} should render a themed .settings-surface`,
         ).not.toBeNull();
+      } else if (section === "profile") {
+        expect(container.querySelector(".usage-card")).not.toBeNull();
       } else {
         expect(
           container.querySelectorAll(".settings-group").length,
