@@ -106,8 +106,22 @@ impl Filter {
     }
 }
 
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
+
+fn take_cursor_query(output: &mut Vec<u8>) -> bool {
+    let Some(at) = output
+        .windows(CURSOR_QUERY.len())
+        .position(|part| part == CURSOR_QUERY)
+    else {
+        return false;
+    };
+    output.drain(at..at + CURSOR_QUERY.len());
+    true
+}
+
 struct Pty {
-    master: Box<dyn portable_pty::MasterPty + Send>,
+    master: Option<Box<dyn portable_pty::MasterPty + Send>>,
     keys: Sender<Vec<u8>>,
     unread: Arc<AtomicUsize>,
     ring: Arc<Mutex<Ring>>,
@@ -120,6 +134,12 @@ impl Drop for Pty {
         end_session(self.pid);
         if !ring(&self.ring).closed {
             crate::harness::terminate_all(&[self.pid]);
+        }
+        // EXTERNAL(ConPTY): closing the console waits for its host process, and the gateway
+        // holds its shell lock here, so the wait must happen on another thread.
+        #[cfg(windows)]
+        if let Some(master) = self.master.take() {
+            std::thread::spawn(move || drop(master));
         }
     }
 }
@@ -266,7 +286,9 @@ impl Shells {
             return Err(Failure::new(409, "sequence_gap"));
         }
         if let (Some(cols), Some(rows)) = (input.cols, input.rows) {
-            let _ = pty.master.resize(size(cols, rows));
+            if let Some(master) = &pty.master {
+                let _ = master.resize(size(cols, rows));
+            }
         }
         if !input.data.is_empty() {
             let size = input.data.len();
@@ -390,6 +412,9 @@ fn spawn(
         }
     });
     let ring_in = ring_out.clone();
+    // EXTERNAL(ConPTY): Windows asks for the cursor position at startup and blocks startup and
+    // shutdown until it is answered. The phone may leave first, so the desktop answers.
+    let mut answer = cfg!(windows).then(|| (keys.clone(), unread.clone()));
     std::thread::spawn(move || {
         let mut buffer = vec![0u8; 16 * 1024];
         let mut filter = Filter::default();
@@ -397,7 +422,13 @@ fn spawn(
             if count == 0 {
                 break;
             }
-            let safe = filter.pass(&buffer[..count]);
+            let mut safe = filter.pass(&buffer[..count]);
+            if answer.is_some() && take_cursor_query(&mut safe) {
+                if let Some((keys, unread)) = answer.take() {
+                    unread.fetch_add(CURSOR_REPLY.len(), Ordering::AcqRel);
+                    let _ = keys.send(CURSOR_REPLY.to_vec());
+                }
+            }
             ring(&ring_out).push(&safe);
             changed();
         }
@@ -406,7 +437,7 @@ fn spawn(
         changed();
     });
     Ok(Pty {
-        master: pair.master,
+        master: Some(pair.master),
         keys,
         unread,
         ring: ring_in,
@@ -425,6 +456,14 @@ mod tests {
         let mut out = filter.pass(b"a\x1b]52;c;c2Vj");
         out.extend(filter.pass(b"cmV0\x07b\x1b]8;;https://x\x1b\\c\x1b]0;title\x07\x1b[31md"));
         assert_eq!(out, b"abc\x1b]0;title\x07\x1b[31md");
+    }
+
+    #[test]
+    fn the_cursor_query_is_answered_here_and_kept_from_the_phone() {
+        let mut output = b"a\x1b[6nb".to_vec();
+        assert!(take_cursor_query(&mut output));
+        assert_eq!(output, b"ab");
+        assert!(!take_cursor_query(&mut output));
     }
 
     #[test]

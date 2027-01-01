@@ -156,6 +156,7 @@ mod tests {
             page,
         };
         request.validate().unwrap();
+        let root = &crate::mobile::resources::root(&root.to_string_lossy()).unwrap();
         search(
             &Sealer::new(b"k"),
             &[Project {

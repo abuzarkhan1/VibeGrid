@@ -770,7 +770,7 @@ mod tests {
         let store = FakeStore::default();
         let vault = open(&root, Some(&store));
         let snapshot = vault
-            .save_login("https://example.com", "ada", "secret-pw", None)
+            .save_login("https://example.com", "vault-user", "secret-pw", None)
             .unwrap();
         let id = snapshot.logins[0].id.clone();
         vault.reveal(&id, None).unwrap();
@@ -781,7 +781,7 @@ mod tests {
         assert!(text.contains("\"event\":\"fill\""));
         assert!(text.contains(&id));
         assert!(!text.contains("secret-pw"));
-        assert!(!text.contains("ada"));
+        assert!(!text.contains("vault-user"));
         cleanup(&root);
     }
 
