@@ -1,6 +1,6 @@
 # Release checklist
 
-**State on 2026-12-31: not ready to release.** All three variants compile, and the native unit tests and Android lint pass. No signed release exists and nothing has run on a phone.
+**State on 2027-01-01: not ready to release.** All three variants compile, and the native unit tests and Android lint pass. The signing key exists, but no signed release does. One person paired one phone with a Mac and passed six checks by hand: live replies, mobile data, one approval that ran once, a dropped connection, a desktop restart and removing the phone. The counts below are from 2026-12-31 and do not include that.
 
 | State | Meaning | Count |
 |---|---|---|

@@ -2,11 +2,46 @@
 
 ## [Unreleased]
 
+## [0.22.0] - 2027-01-01
+
+### Phone access
+
+- Settings → Mobile lets the VibeGrid Android app follow and continue your sessions. It is off by default, and a phone sees only the projects you choose.
+- Traffic stays on your private Tailscale network. You confirm each phone on this computer before it sees anything, and removing one takes effect right away.
+- The Android app is in early testing and has no public download yet.
+
+### Profile
+
+- A new Profile page in Settings shows your name and photo, a year of activity, streaks, token use and the models you use most.
+
+### Usage & Analytics
+
+- The whole page has a new design, with new charts that fit every theme.
+- Response times now come only from turns that were measured. The estimated percentiles are gone.
+
+### Crew and orchestration
+
+- HQ and Tasks have a new layout with clearer status, activity and workload.
+- You can ask for changes to an orchestration plan before it starts. Each task shows when it counts as done and which files it may change.
+- Tasks stuck behind one that did not finish are now marked as blocked.
+
+### Chat
+
+- The composer has a new format bar, and you can follow an agent's thinking while it works.
+- Alysis now shows its own logo in the model picker.
+
 ### VibeGrid Signature
 
 - VibeGrid Signature is now the default look for new installs and for anyone who never picked a theme. A theme, accent color or wallpaper you already chose stays as it is.
 - Signature dark is now plain near-black with neutral greys. The colored glows are gone.
 - Settings → Appearance shows Signature and Classic as large preview cards, and the new theme opens out from where you click.
+- The home screen uses calmer sizes.
+
+### App
+
+- The settings menu in the sidebar can check for updates and install them.
+- Crew and Mobile settings now share one launch at login setting.
+- Keep awake now stops on battery when it is set to work only while plugged in.
 
 ## [0.21.0] - 2026-12-31
 
