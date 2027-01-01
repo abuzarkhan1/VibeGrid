@@ -47,16 +47,16 @@ Stop the release on any leak between projects, any action done twice, any public
 ## Make a release
 
 1. Raise `version` in `mobile/package.json`. Add the notes and the oldest desktop version it works with in `mobile/src/app/releases.ts`. The app shows these notes before the update.
-2. Merge to `main` and wait for the checks.
-3. Tag `android-vX.Y.Z`, or `android-vX.Y.Z-beta.N` for a beta.
-4. The workflow builds, signs and checks the APK, then makes a **draft** release.
+2. In `mobile/`, run `npm test`, `npm run typecheck`, `npm run lint` and `npm run test:release`. GitHub runs no Android checks.
+3. Merge to `main`.
+4. On the Mac that holds the signing key, run `npm run release:apk -- android-vX.Y.Z`, or `android-vX.Y.Z-beta.N` for a beta. It builds, signs and checks the APK in `mobile/release/`.
 5. Install that exact file on a phone and do both journeys above.
-6. Publish the draft and download its `android-release.json`.
+6. Publish a GitHub release for that tag with the APK, `SHA256SUMS.txt` and `android-release.json`.
 7. In `website/`, run `npm run android:release -- path/to/android-release.json`, then deploy the website.
 
 Step 7 puts the APK on the download page and offers it to every installed app, at most a day later. The script refuses an older version and a different signing key. Both the page and the app get the file from `https://thevibegrid.com/updates/android/`, which streams it from the GitHub release.
 
-The `android-release` environment in GitHub needs required reviewers, four secrets (`VIBEGRID_ANDROID_KEYSTORE_BASE64`, `VIBEGRID_ANDROID_KEYSTORE_PASSWORD`, `VIBEGRID_ANDROID_KEY_ALIAS`, `VIBEGRID_ANDROID_KEY_PASSWORD`) and one variable (`VIBEGRID_ANDROID_FINGERPRINT`).
+The script reads the key from `~/VibeGrid-Keys` and its password from the Mac Keychain. Neither goes to GitHub.
 
 **To go back:** turn the feature off on the desktop, run `npm run android:release -- none` and deploy the website, and publish a fixed build with a higher version. Android does not install an older one over a newer one.
 

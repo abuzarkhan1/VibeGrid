@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0 && node scripts/lint-source.mjs",
     "test": "jest",
+    "release:apk": "bash scripts/build-release.sh",
     "test:release": "node --test scripts/release.test.mjs",
     "mock-host": "node tools/mock-host.ts",
     "web": "vite build --config tools/web/vite.config.mts && vite preview --config tools/web/vite.config.mts",
