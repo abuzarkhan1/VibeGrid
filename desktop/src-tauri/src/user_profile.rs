@@ -64,7 +64,7 @@ fn jpeg_data_url(record: &str) -> Option<String> {
         .filter(|byte| !byte.is_ascii_whitespace())
         .map(|byte| (byte as char).to_digit(16).map(|digit| digit as u8))
         .collect::<Option<_>>()?;
-    if digits.len() % 2 != 0 || digits.len() / 2 > MAX_PHOTO_BYTES {
+    if !digits.len().is_multiple_of(2) || digits.len() / 2 > MAX_PHOTO_BYTES {
         return None;
     }
     let bytes: Vec<u8> = digits

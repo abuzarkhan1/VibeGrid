@@ -786,16 +786,15 @@ pub(crate) fn query_heatmap(
         .collect())
 }
 
+type BreakdownGroup = (Option<String>, Option<String>, UsageTotals, i64, u64, u64);
+
 pub(crate) fn query_breakdown(
     conn: &Connection,
     group_by: &str,
     filter: &UsageFilter,
     tz_offset_minutes: i32,
 ) -> rusqlite::Result<Vec<BreakdownRow>> {
-    let mut groups: std::collections::BTreeMap<
-        String,
-        (Option<String>, Option<String>, UsageTotals, i64, u64, u64),
-    > = std::collections::BTreeMap::new();
+    let mut groups = std::collections::BTreeMap::<String, BreakdownGroup>::new();
     for event in load_events(conn, filter)? {
         let key = match group_by {
             "provider" => event.provider.clone(),
